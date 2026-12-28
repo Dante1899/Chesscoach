@@ -2,7 +2,7 @@
  * Alle Texte werden als Textknoten eingefügt (kein innerHTML), es gibt keine Netzwerkzugriffe. */
 (function () {
   'use strict';
-  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n;
+  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n, Advisor = SC.Advisor;
   /** Text in der eingestellten Sprache: t('deutsch', 'english'). Gewählt wird beim Aufruf, nie beim Laden. */
   const t = SC.t;
   const $ = (id) => document.getElementById(id);
@@ -131,8 +131,12 @@
   const nameKey = (o) => o.nameDe || o.name;
 
   const DEFAULTS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, sound: true, split: 57 };
-  /** Grundeinstellungen; die Sprache richtet sich nach dem Gerät, solange keine gewählt wurde. */
-  const defaults = () => Object.assign({}, DEFAULTS, { lang: I18n.detect() });
+  /**
+   * Grundeinstellungen; die Sprache richtet sich nach dem Gerät, solange keine gewählt wurde.
+   * Einstieg: `onboarded` (Begrüßung wurde gezeigt), `about` (Antworten auf die vier Fragen oder null),
+   * `snooze` (abgelehnte Vorschläge des Coachs), `coachSince` (seit wann der Coaching-Modus gilt).
+   */
+  const defaults = () => Object.assign({}, DEFAULTS, { lang: I18n.detect(), onboarded: false, about: null, snooze: {}, coachSince: 0 });
   let S = defaults();
   let G = null;
   /** Lernstand: Partiearchiv, Fehlersammlung, Übungsergebnisse (siehe profile.js). */
@@ -238,6 +242,11 @@
     if (typeof raw.evalbar === 'boolean') s.evalbar = raw.evalbar;
     if (typeof raw.sound === 'boolean') s.sound = raw.sound;
     if (typeof raw.split === 'number' && raw.split >= 35 && raw.split <= 72) s.split = raw.split;
+    // Spielstände aus der Zeit vor der Begrüßung kennen das Feld nicht: Wer schon Einstellungen hat, wird nicht gefragt
+    s.onboarded = raw.onboarded !== false;
+    s.about = Advisor.sanitize(raw.about);
+    s.snooze = Advisor.sanitizeSnooze(raw.snooze);
+    if (Number.isFinite(raw.coachSince) && raw.coachSince > 0 && raw.coachSince <= 1e14) s.coachSince = Math.round(raw.coachSince);
     return s;
   }
 
@@ -1187,10 +1196,52 @@
       card.appendChild(h('div', { class: 'h3', text: t('Für die nächste Partie', 'For the next game') }));
       card.appendChild(h('ul', { class: 'bullets' }, sum.lessons.map((text) => h('li', { text }))));
     }
+    const advice = adviceBlock();
+    if (advice) card.appendChild(advice);
     card.appendChild(h('div', { class: 'actions' },
-      h('button', { type: 'button', class: 'btn btn-primary', text: t('Gleiche Strategie noch einmal', 'Same strategy again'), onclick: newGame }),
+      h('button', { type: 'button', class: 'btn btn-primary', id: 'btnAgain', text: t('Gleiche Strategie noch einmal', 'Same strategy again'), onclick: newGame }),
       h('button', { type: 'button', class: 'btn', text: t('Andere Strategie wählen', 'Choose another strategy'), onclick: openSetup })));
     return card;
+  }
+
+  /** Zuletzt übernommener Vorschlag des Coachs ({ game, kind, to }): bleibt als Bestätigung an dieser Partie stehen. */
+  let adviceNote = null;
+  const adviceTitle = (a) => (a.kind === 'mode'
+    ? t(`Coaching „${COACH_MODES[a.to].name}“ ausprobieren?`, `Try “${COACH_MODES[a.to].name}” coaching?`)
+    : t(`Computer auf Stufe ${a.to} (${LEVELS[a.to].name}) stellen?`, `Set the computer to level ${a.to} (${LEVELS[a.to].name})?`));
+  const adviceDone = (a) => (a.kind === 'mode'
+    ? t(`Übernommen: Ab jetzt gilt das Coaching „${COACH_MODES[a.to].name}“. ${COACH_MODES[a.to].desc}`, `Done: From now on “${COACH_MODES[a.to].name}” coaching applies. ${COACH_MODES[a.to].desc}`)
+    : t(`Übernommen: In der nächsten Partie spielt der Computer auf Stufe ${a.to} (${LEVELS[a.to].name}).`, `Done: In the next game the computer plays at level ${a.to} (${LEVELS[a.to].name}).`));
+
+  /** Nach einer beendeten Partie: höchstens ein Vorschlag aus dem Partiearchiv (Stärke oder Coaching anpassen). */
+  function adviceBlock() {
+    if (T || !G || G.status !== 'over' || G.drill || G.puzzle) return null;
+    if (adviceNote && adviceNote.game === G.id) {
+      return h('div', { class: 'advice', id: 'adviceCard' },
+        h('div', { class: 'kicker kicker-coach', text: t('Vorschlag des Coachs', 'Suggestion from the coach') }),
+        h('p', { id: 'adviceDone', text: adviceDone(adviceNote) }));
+    }
+    const a = Advisor.adjust(P, S, Date.now());
+    if (!a) return null;
+    const refocus = () => { const b = $('btnAgain'); if (b) b.focus(); };
+    return h('div', { class: 'advice', id: 'adviceCard', 'data-kind': a.kind, 'data-to': String(a.to) },
+      h('div', { class: 'kicker kicker-coach', text: t('Vorschlag des Coachs', 'Suggestion from the coach') }),
+      h('p', { class: 'ask', text: adviceTitle(a) }),
+      h('p', { text: loc(a.reason) }),
+      h('div', { class: 'actions' },
+        h('button', {
+          type: 'button', class: 'btn btn-small btn-primary', id: 'adviceAccept', text: t('Übernehmen', 'Apply'),
+          onclick: () => {
+            if (a.kind === 'mode') setCoachMode(a.to); else S.level = a.to;
+            adviceNote = { game: G.id, kind: a.kind, to: a.to };
+            render(); save(); refocus();
+            $('announce').textContent = adviceDone(adviceNote);
+          },
+        }),
+        h('button', {
+          type: 'button', class: 'btn btn-small', id: 'adviceDismiss', text: t('Nicht jetzt', 'Not now'),
+          onclick: () => { S.snooze = Advisor.snooze(S.snooze, a.kind, Date.now()); render(); save(); refocus(); },
+        })));
   }
 
   function renderCoach() {
@@ -2090,6 +2141,7 @@
     S.lang = lang;
     applyStaticTexts();
     $('announce').textContent = '';
+    if (W) drawWelcome(); // ein offener Einstieg erscheint sofort in der neuen Sprache
     if (!G) return;
     relocalize(std);
     const prop = G.proposal && G.status === 'user' ? G.proposal : null;
@@ -2213,7 +2265,14 @@
         segmented('setupCoach', Object.keys(COACH_MODES).map((k) => [k, COACH_MODES[k].name]), draft.coach, (v) => { draft.coach = v; drawCoach(); }),
         coachHelp));
 
-    dialogShell(d, 'setupTitle', t('Neue Partie', 'New game'), [h('div', { class: 'setup-grid' }, left, right)], [
+    const advice = h('div', { class: 'setup-advice' },
+      h('button', {
+        type: 'button', class: 'btn btn-small', id: 'setupAdvice', text: t('Empfehlung für mich', 'Suggest a setup for me'),
+        onclick: () => { closeDialog(d); openWelcome({ origin: 'setup', draft }); },
+      }),
+      h('span', { class: 'help', text: t('Vier kurze Fragen, dann schlägt dir der Coach eine passende Einstellung vor.', 'Four short questions, then the coach suggests a setup that fits you.') }));
+
+    dialogShell(d, 'setupTitle', t('Neue Partie', 'New game'), [advice, h('div', { class: 'setup-grid' }, left, right)], [
       // Sprache gleich hier wählbar: wechselt sofort und baut den Dialog mit der bisherigen Auswahl neu auf
       h('div', { class: 'foot-lang' },
         h('label', { class: 'sr-only', for: 'setupLang', text: 'Sprache / Language' }),
@@ -2221,7 +2280,7 @@
       h('button', { type: 'button', class: 'btn', text: t('Abbrechen', 'Cancel'), onclick: () => closeDialog(d) }),
       h('button', { type: 'submit', class: 'btn btn-primary', id: 'setupStart', text: t('Partie starten', 'Start game') }),
     ], () => {
-      Object.assign(S, draft);
+      applySetup(draft);
       closeDialog(d);
       newGame();
     });
@@ -2241,7 +2300,7 @@
           [['auto', t('Wie das System', 'Same as system')], ['light', t('Hell', 'Light')], ['dark', t('Dunkel', 'Dark')]].map(([v, text]) => h('option', { value: v, selected: v === S.theme, text })))),
       h('div', { class: 'field' },
         h('label', { class: 'legend', for: 'setCoach', text: t('Coaching', 'Coaching') }),
-        h('select', { class: 'select', id: 'setCoach', value: S.coach, onchange: (e) => { S.coach = e.target.value; if (G) { G.hint = 0; G.proposal = null; } render(); save(); } },
+        h('select', { class: 'select', id: 'setCoach', value: S.coach, onchange: (e) => { setCoachMode(e.target.value); if (G) { G.hint = 0; G.proposal = null; } render(); save(); } },
           Object.keys(COACH_MODES).map((k) => h('option', { value: k, selected: k === S.coach, text: COACH_MODES[k].name + ' – ' + COACH_MODES[k].desc })))),
       h('div', { class: 'field' },
         h('label', { class: 'check', for: 'setArrows' },
@@ -2253,6 +2312,15 @@
         h('label', { class: 'check', for: 'setSound' },
           h('input', { type: 'checkbox', id: 'setSound', checked: S.sound, onchange: (e) => { S.sound = e.target.checked; save(); if (S.sound) sound('move'); } }),
           t('Leise Töne bei Zügen und im Training', 'Quiet sounds for moves and in training'))),
+      h('div', { class: 'h3', text: t('Empfehlung für dich', 'A recommendation for you') }),
+      h('p', { class: 'help', id: 'aboutSummary', text: S.about
+        ? t('Deine Angaben: ', 'Your answers: ') + Advisor.QUESTIONS.map((q) => loc(q.options.find((o) => o.id === S.about[q.id]).label)).join(' · ')
+        : t('Beantworte vier kurze Fragen, und der Coach schlägt dir Farbe, Eröffnung, Stärke des Computers und Coaching vor.', 'Answer four short questions, and the coach suggests a color, an opening, the strength of the computer and the coaching for you.') }),
+      h('div', { class: 'actions' },
+        h('button', {
+          type: 'button', class: 'btn btn-small', id: 'btnAdvice', text: S.about ? t('Fragen neu beantworten', 'Answer the questions again') : t('Empfehlung für mich', 'Suggest a setup for me'),
+          onclick: () => { closeDialog(d); openWelcome({}); },
+        })),
       h('div', { class: 'h3', text: t('Datenschutz', 'Privacy') }),
       h('p', { class: 'help', text: t('Schachcoach rechnet vollständig auf deinem Gerät. Es werden keine Daten übertragen, es gibt kein Konto und keine Werbung. Spielstand und Einstellungen liegen nur lokal in dieser App.', 'Schachcoach runs entirely on your device. No data is transmitted, there is no account and no advertising. Your game and settings are stored only locally in this app.') }),
       h('div', { class: 'actions' },
@@ -2269,6 +2337,7 @@
             S = Object.assign(defaults(), { lang: S.lang });
             P = SC.Profile.empty();
             applyTheme(); applySplit(); newGame();
+            openWelcome({ first: true }); // alles ist wie beim ersten Start – auch die Begrüßung
           },
         })),
       h('div', { class: 'h3', text: t('Über Schachcoach', 'About Schachcoach') }),
@@ -2368,6 +2437,154 @@
     openSetup();
   }
 
+  // ---------- Einstieg mit Empfehlung ----------
+
+  /** Text aus einem Paar { de, en } (so stehen die Texte in advisor.js) in der eingestellten Sprache. */
+  const loc = (pair) => t(pair.de, pair.en);
+  /** Wechselt den Coaching-Modus und merkt, seit wann er gilt (Grundlage für spätere Vorschläge). */
+  function setCoachMode(mode) {
+    if (!COACH_MODES[mode] || mode === S.coach) return;
+    S.coach = mode; S.coachSince = Date.now();
+  }
+  /** Übernimmt Farbe, Strategie, Stärke, Coaching und Eröffnungstreue für neue Partien. */
+  function applySetup(v) {
+    setCoachMode(v.coach);
+    S.side = v.side; S.openingId = v.openingId; S.level = v.level; S.loyalty = v.loyalty;
+  }
+  /**
+   * Zustand des Einstiegsdialogs, solange er offen ist: { first: erster Start?, origin: 'setup' | '', draft: Auswahl aus
+   * „Neue Partie“, step: 'ask' | 'rec', answers, incomplete: Hinweis auf offene Fragen zeigen?, next: Folgeaktion nach dem
+   * Schließen, drawn: zuletzt aufgebauter Schritt }.
+   */
+  let W = null;
+
+  /** Öffnet den Einstieg: vier Fragen, danach die Empfehlung. Beim ersten Start ist nichts vorausgewählt. */
+  function openWelcome(opts) {
+    const d = $('dlgWelcome');
+    if (W) return;
+    opts = opts || {};
+    W = { first: !!opts.first, origin: opts.origin || '', draft: opts.draft || null, step: 'ask', answers: Object.assign({}, opts.first ? null : S.about), incomplete: false, next: null, drawn: '' };
+    drawWelcome();
+    d.addEventListener('close', welcomeClosed, { once: true });
+    showDialog(d);
+  }
+
+  /** Schließen auf jedem Weg (Escape, Kreuz, Überspringen, Übernehmen): Der Einstieg gilt als gezeigt. */
+  function welcomeClosed() {
+    const w = W;
+    if (!w) return;
+    W = null;
+    S.onboarded = true;
+    save();
+    if (w.next) w.next();
+    else if (w.origin === 'setup') openSetup(null, w.draft); // zurück dorthin, wo die Frage herkam
+  }
+  function closeWelcome(next) {
+    if (W && next) W.next = next;
+    closeDialog($('dlgWelcome'));
+    welcomeClosed(); // ohne <dialog>-Unterstützung gibt es kein close-Ereignis; sonst ist dies der erste von zwei Aufrufen
+  }
+
+  /** Vor einer neuen Partie nachfragen, wenn gerade eine läuft (wie bei „Neue Partie“). */
+  async function mayReplaceGame(w) {
+    const g = T ? T.stash : G;
+    if (w.origin === 'setup' || !g || g.status === 'over' || g.moves.length <= 1) return true;
+    return confirmDialog(t('Neue Partie beginnen?', 'Start a new game?'), t('Die laufende Partie wird beendet und nicht gewertet.', 'The current game will be ended and not counted.'), t('Neue Partie', 'New game'));
+  }
+
+  /** Baut den Einstieg neu auf (anderer Schritt, andere Sprache); Fokus und Rollposition bleiben, wo es geht. */
+  function drawWelcome() {
+    const d = $('dlgWelcome'), w = W;
+    if (!w) return;
+    const active = document.activeElement, focusId = active && d.contains(active) ? active.id : '';
+    const body = d.querySelector('.dialog-body'), scroll = body && w.drawn === w.step ? body.scrollTop : 0;
+    buildWelcome(d, w);
+    w.drawn = w.step;
+    if (scroll) d.querySelector('.dialog-body').scrollTop = scroll;
+    if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
+  }
+
+  function buildWelcome(d, w) {
+    const lang = h('div', { class: 'foot-lang' },
+      h('label', { class: 'sr-only', for: 'welcomeLang', text: 'Sprache / Language' }),
+      langSelect('welcomeLang', (v) => { setLanguage(v); const el = $('welcomeLang'); if (el) el.focus(); }));
+    const skip = h('button', { type: 'button', class: 'btn', id: 'welcomeSkip', text: w.first ? t('Überspringen', 'Skip') : t('Abbrechen', 'Cancel'), onclick: () => closeWelcome() });
+    const rec = w.step === 'rec' ? Advisor.recommend(w.answers, OPENINGS_RAW) : null;
+
+    if (!rec) {
+      // ----- Schritt 1: die Fragen -----
+      w.step = 'ask';
+      const note = h('div', { class: 'alert alert-info', id: 'welcomeMissing', role: 'alert', hidden: !w.incomplete },
+        h('p', { text: w.incomplete ? t('Bitte beantworte noch alle vier Fragen – oder überspringe den Einstieg.', 'Please answer all four questions – or skip the introduction.') : '' }));
+      const fields = Advisor.QUESTIONS.map((q) => h('fieldset', { class: 'field', id: 'about-' + q.id },
+        h('legend', { text: loc(q.q) }),
+        h('div', { class: 'choices' }, q.options.map((o) => h('label', { class: 'op choice' },
+          h('input', {
+            type: 'radio', name: 'about-' + q.id, id: `about-${q.id}-${o.id}`, value: o.id, checked: w.answers[q.id] === o.id,
+            onchange: () => { w.answers[q.id] = o.id; $('about-' + q.id).classList.remove('field-missing'); },
+          }),
+          h('span', { class: 'op-body' },
+            q.id === 'side' && o.id !== 'any' ? h('span', { class: 'player-dot ' + o.id }) : null,
+            loc(o.label)))))));
+      if (w.incomplete) for (const id of Advisor.missing(w.answers)) fields[Advisor.QUESTIONS.findIndex((q) => q.id === id)].classList.add('field-missing');
+      dialogShell(d, 'welcomeTitle', w.first ? t('Willkommen bei Schachcoach', 'Welcome to Schachcoach') : t('Empfehlung für dich', 'A recommendation for you'), [
+        h('p', { class: 'prose', text: (w.first ? t('Schön, dass du da bist. ', 'Good to have you here. ') : '')
+          + t('Vier kurze Fragen, dann schlägt dir der Coach eine passende Einstellung vor: Farbe, Eröffnung, Stärke des Computers und Art des Coachings. Du kannst alles jederzeit ändern.',
+            'Four short questions, then the coach suggests a setup that fits you: color, opening, strength of the computer and type of coaching. You can change everything at any time.') }),
+        note, ...fields,
+      ], [
+        lang, skip,
+        h('button', { type: 'submit', class: 'btn btn-primary', id: 'welcomeNext', text: t('Empfehlung zeigen', 'Show recommendation') }),
+      ], () => {
+        const open = Advisor.missing(w.answers);
+        if (open.length) {
+          w.incomplete = true;
+          drawWelcome();
+          const first = $(`about-${open[0]}`).querySelector('input');
+          if (first) first.focus();
+          return;
+        }
+        w.incomplete = false; w.step = 'rec';
+        S.about = Advisor.sanitize(w.answers);
+        save();
+        drawWelcome();
+        $('welcomeStart').focus();
+      });
+      return;
+    }
+
+    // ----- Schritt 2: die Empfehlung mit Begründungen -----
+    const o = openingById(rec.openingId);
+    const why = (key) => { const r = rec.reasons.find((x) => x.key === key); return r ? loc(r) : ''; };
+    const item = (key, label, value, desc) => h('li', { class: 'rec-item', 'data-rec': key },
+      h('div', { class: 'kicker', text: label }),
+      h('div', { class: 'rec-value', text: value }),
+      desc ? h('p', { class: 'help', text: desc }) : null,
+      h('p', { class: 'rec-why', text: why(key) }));
+    const setup = { side: rec.side, openingId: rec.openingId, level: rec.level, coach: rec.coach, loyalty: rec.loyalty };
+    dialogShell(d, 'welcomeTitle', t('Mein Vorschlag für dich', 'My suggestion for you'), [
+      h('p', { class: 'prose', text: t('So würde ich anfangen. Jede Zeile nennt den Grund – und du kannst alles später unter „Neue Partie“ ändern.', 'This is how I would start. Each line gives the reason – and you can change everything later under “New game”.') }),
+      h('ul', { class: 'rec-list', id: 'welcomeRec', 'data-side': rec.side, 'data-opening': rec.openingId, 'data-level': String(rec.level), 'data-coach': rec.coach, 'data-loyalty': rec.loyalty },
+        item('side', t('Deine Farbe', 'Your color'), sideWord(rec.side === 'b' ? C.BLACK : C.WHITE), ''),
+        item('opening', t('Strategie', 'Strategy'), o.name, o.summary),
+        item('level', t('Stärke des Computers', 'Strength of the computer'), t(`Stufe ${rec.level} – ${LEVELS[rec.level].name}`, `Level ${rec.level} – ${LEVELS[rec.level].name}`), LEVELS[rec.level].desc),
+        item('coach', t('Coaching', 'Coaching'), COACH_MODES[rec.coach].name, COACH_MODES[rec.coach].desc),
+        item('loyalty', t('Eröffnungstreue des Computers', 'How closely the computer follows theory'), LOYALTY[rec.loyalty], '')),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn btn-small', id: 'welcomeBack', text: t('Antworten ändern', 'Change answers'), onclick: () => { w.step = 'ask'; drawWelcome(); $('welcomeNext').focus(); } })),
+    ], [
+      lang, skip,
+      h('button', {
+        type: 'button', class: 'btn', id: 'welcomeCustom', text: t('Selbst einstellen', 'Adjust it myself'),
+        onclick: async () => { if (await mayReplaceGame(w)) closeWelcome(() => openSetup(null, setup)); },
+      }),
+      h('button', { type: 'submit', class: 'btn btn-primary', id: 'welcomeStart', text: t('So starten', 'Start like this') }),
+    ], async () => {
+      if (!(await mayReplaceGame(w))) return;
+      closeWelcome(() => { applySetup(setup); newGame(); });
+    });
+  }
+
   // ---------- Start ----------
 
   function command(name) {
@@ -2440,6 +2657,8 @@
     applyTheme(); applySplit();
     if (!stored || !stored.game || !restoreGame(stored)) newGame();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+    // Erster Start (noch keine Einstellungen gespeichert, Begrüßung noch nicht erledigt): Einstieg mit Empfehlung
+    if (!S.onboarded) openWelcome({ first: true });
   }
 
   window.SchachCoach = {

@@ -43,6 +43,8 @@ async function setup(p, { side, opening, level, coach, loyalty }) {
     page.on('pageerror', (e) => errors.push('Seitenfehler: ' + e.message));
     await page.goto(URL);
     await page.waitForSelector('.board .piece');
+    // erster Start ohne gespeicherte Einstellungen: die Begrüßung überspringen (eigener Test: e2e-onboarding.js)
+    if (await page.$('#dlgWelcome[open]')) await page.keyboard.press('Escape');
     return page;
   };
 

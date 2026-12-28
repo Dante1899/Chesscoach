@@ -15,6 +15,8 @@ const state = (p) => p.evaluate(() => window.SchachCoach.state());
     p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
     await p.goto(process.env.SC_URL || 'http://localhost:8765/index.html');
     await p.waitForSelector('.board .piece');
+    // erster Start ohne gespeicherte Einstellungen: die Begrüßung überspringen (eigener Test: e2e-onboarding.js)
+    if (await p.$('#dlgWelcome[open]')) await p.keyboard.press('Escape');
     return p;
   };
   // (a) Umwandlung
