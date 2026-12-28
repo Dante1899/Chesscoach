@@ -31,8 +31,8 @@
   ],
   "watch": [
    {
-    "de": "Nach 7...Lc5 nicht auf c6 schlagen: Es folgt Lxf2+ und Dh4 mit gefährlichem Angriff. Erst Le3.",
-    "en": "After 7...Bc5 don't capture on c6: Bxf2+ and Qh4 follow with a dangerous attack. First Be3."
+    "de": "Nach 7...Lc5 besser nicht auf c6 schlagen: Es folgen Lxf2+ und Dh4, und du musst sehr genau spielen, um dich zu halten. Einfacher ist erst Le3.",
+    "en": "After 7...Bc5 it is better not to capture on c6: Bxf2+ and Qh4 follow, and you have to play very precisely to hold. The simpler way is Be3 first."
    },
    {
     "de": "Du hast einen Bauern weniger, solange d4 lebt. Tausche nicht planlos Figuren – im Endspiel zählt der Bauer.",
@@ -246,8 +246,8 @@
   {
    "moves": "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Bc4 Nf6 5. e5 d5 6. Bb5 Ne4 7. Nxd4 Bc5",
    "by": "opponent",
-   "de": "Schwarz greift d4 an und stellt eine Falle: Auf Sxc6 käme Lxf2+ mit starkem Angriff. Decke den Springer ruhig.",
-   "en": "Black attacks d4 and sets a trap: Nxc6 would be met by Bxf2+ with a strong attack. Calmly defend the knight."
+   "de": "Schwarz greift d4 an und stellt eine Falle: Auf Sxc6 käme Lxf2+ mit scharfem Gegenspiel. Decke den Springer ruhig.",
+   "en": "Black attacks d4 and sets a trap: Nxc6 would be met by Bxf2+ with sharp counterplay. Calmly defend the knight."
   },
   {
    "moves": "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Bc4 Nf6 5. e5 d5 6. Bb5 Ne4 7. Nxd4 Bc5 8. Be3",

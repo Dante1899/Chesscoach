@@ -35,8 +35,8 @@
   ],
   "watch": [
    {
-    "de": "Im Morra-Gambit nach 6.Lc4 nicht sofort Sf6 spielen: Es folgt e5 mit starkem Angriff. Erst e6, dann Sf6.",
-    "en": "In the Smith–Morra Gambit, do not play Nf6 right after 6.Bc4: e5 follows with a strong attack. First e6, then Nf6."
+    "de": "Im Morra-Gambit nach 6.Lc4 nicht sofort Sf6 spielen: Es folgt e5, und der naheliegende Zug Sxe5 kostet nach Sxe5 dxe5 Lxf7+ die Dame. Erst e6, dann Sf6.",
+    "en": "In the Smith–Morra Gambit, do not play Nf6 right after 6.Bc4: e5 follows, and the natural Nxe5 loses the queen after Nxe5 dxe5 Bxf7+. First e6, then Nf6."
    },
    {
     "de": "Nach 2.Sf3 d6 3.c3 Sf6 4.Le2 nicht auf e4 schlagen: Da4+ gewinnt den Springer.",
@@ -1472,8 +1472,8 @@
   {
    "moves": "1. e4 c5 2. d4 cxd4 3. c3 dxc3 4. Nxc3 Nc6 5. Nf3 d6 6. Bc4",
    "by": "opponent",
-   "de": "Der Läufer zielt auf f7. Spiel jetzt noch nicht Sf6, sonst kommt e5 sehr stark.",
-   "en": "The bishop aims at f7. Do not play Nf6 yet, otherwise e5 comes with great force."
+   "de": "Der Läufer zielt auf f7. Spiel jetzt noch nicht Sf6, sonst kommt e5 und du musst sehr genau spielen.",
+   "en": "The bishop aims at f7. Do not play Nf6 yet, otherwise e5 comes and you have to play very precisely."
   },
   {
    "moves": "1. e4 c5 2. d4 cxd4 3. c3 dxc3 4. Nxc3 Nc6 5. Nf3 d6 6. Bc4 e6",

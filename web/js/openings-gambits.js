@@ -42,7 +42,7 @@ d5 {Schwarz greift deinen Läufer an, statt den Springer zu ziehen. Der Läufer 
 Ne4 {Der Springer zieht ins Zentrum. Hol dir den Bauern zurück.}
 7. Nxd4 {Der Springer schlägt d4 und greift c6 ein zweites Mal an. Das Material ist wieder gleich.}
 Bd7 {Schwarz deckt c6 und hebt die Fesselung auf.}
-(7... Bc5 {Schwarz greift d4 an und stellt eine Falle: Auf Sxc6 käme Lxf2+ mit starkem Angriff. Decke den Springer ruhig.}
+(7... Bc5 {Schwarz greift d4 an und stellt eine Falle: Auf Sxc6 käme Lxf2+ mit scharfem Gegenspiel. Decke den Springer ruhig.}
  8. Be3 {Der Läufer deckt d4 und nimmt der Falle den Stachel.}
  Bd7 {Schwarz deckt c6. Jetzt kannst du dort tauschen.}
  9. Bxc6 {Du verdoppelst die schwarzen c-Bauern.}
@@ -82,7 +82,7 @@ c5 {Schwarz vertreibt deinen Springer und macht seine Läufer lebendig.}
       'Gegen 4...Lc5 mit c3 das Zentrum aufbauen; nimmt Schwarz auf c3, gewinnt Lxf7+ nebst Dd5+ die Figur zurück.'
     ],
     watch: [
-      'Nach 7...Lc5 nicht auf c6 schlagen: Es folgt Lxf2+ und Dh4 mit gefährlichem Angriff. Erst Le3.',
+      'Nach 7...Lc5 besser nicht auf c6 schlagen: Es folgen Lxf2+ und Dh4, und du musst sehr genau spielen, um dich zu halten. Einfacher ist erst Le3.',
       'Du hast einen Bauern weniger, solange d4 lebt. Tausche nicht planlos Figuren – im Endspiel zählt der Bauer.',
       'Der Springer e4 steht stark. Vertreibe ihn mit f3, bevor Schwarz seine Läufer auf deinen König richtet.'
     ],

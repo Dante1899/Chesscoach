@@ -1,0 +1,13 @@
+[Event "Casual Rapid game"]
+[Site "https://lichess.org/Xy12Zq9K"]
+[Date "2024.01.20"]
+[White "endgame_fan"]
+[Black "tim_lernt_schach"]
+[Result "1/2-1/2"]
+[Variant "From Position"]
+[FEN "8/8/8/4k3/8/4K3/4P3/8 w - - 0 1"]
+[SetUp "1"]
+[TimeControl "600+5"]
+[Termination "Normal"]
+
+1. Kd3 Kd5 2. e4+ Ke5 3. Ke3 Ke6 4. Kd4 Kd6 5. e5+ Ke6 6. Ke4 Ke7 7. Kd5 Kd7 8. e6+ Ke7 9. Ke5 Ke8 10. Kd6 Kd8 11. e7+ Ke8 12. Ke6 1/2-1/2

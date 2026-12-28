@@ -37,15 +37,25 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     /// Die Seite darf nur eigene Dateien laden und keinerlei Verbindungen aufbauen.
     private static let contentSecurityPolicy = [
         "default-src 'none'",
-        "script-src 'self' schachcoach:",
+        // 'wasm-unsafe-eval' erlaubt nur das Übersetzen von WebAssembly (Stockfish), kein eval von JavaScript.
+        "script-src 'self' schachcoach: 'wasm-unsafe-eval'",
         "style-src 'self' schachcoach:",
         "img-src 'self' schachcoach:",
         "font-src 'self' schachcoach:",
         "worker-src 'self' schachcoach:",
-        "connect-src 'none'",
+        // Nur Dateien aus dem eigenen Paket (Stockfish lädt seine .wasm-Datei nach); kein Netzwerk.
+        "connect-src 'self' schachcoach:",
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
+    ].joined(separator: "; ")
+
+    /// Eigene, engere Regeln für das Stockfish-Programm (fremder Code, GPL-3.0): Es darf nur
+    /// seine eigene .wasm-Datei aus dem Paket laden und sonst nichts.
+    private static let engineSecurityPolicy = [
+        "default-src 'none'",
+        "script-src 'self' schachcoach: 'wasm-unsafe-eval'",
+        "connect-src 'self' schachcoach:",
     ].joined(separator: "; ")
 
     private let root: URL
@@ -75,6 +85,8 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         if fileURL.pathExtension.lowercased() == "html" {
             headers["Content-Security-Policy"] = Self.contentSecurityPolicy
             headers["Referrer-Policy"] = "no-referrer"
+        } else if fileURL.pathExtension.lowercased() == "js", path.hasPrefix("/stockfish/") {
+            headers["Content-Security-Policy"] = Self.engineSecurityPolicy
         }
         guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) else {
             urlSchemeTask.didFailWithError(URLError(.cannotParseResponse))
@@ -98,6 +110,8 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         case "svg": return "image/svg+xml"
         case "png": return "image/png"
         case "woff2": return "font/woff2"
+        case "wasm": return "application/wasm"
+        case "txt": return "text/plain; charset=utf-8"
         default: return "application/octet-stream"
         }
     }

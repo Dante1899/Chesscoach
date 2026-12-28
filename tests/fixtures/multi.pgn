@@ -1,0 +1,47 @@
+[Event "Rated Bullet game"]
+[Site "https://lichess.org/Qw3rTy7u"]
+[Date "2024.06.01"]
+[White "tim_lernt_schach"]
+[Black "speedy_gonzo"]
+[Result "0-1"]
+[WhiteElo "1204"]
+[BlackElo "1251"]
+[Variant "Standard"]
+[TimeControl "60+0"]
+[ECO "A00"]
+[Opening "Barnes Opening: Fool's Mate"]
+[Termination "Normal"]
+
+1. f3 { [%clk 0:01:00] } 1... e5 { [%clk 0:01:00] } 2. g4 { [%clk 0:00:58] } 2... Qh4# { [%clk 0:00:59] } 0-1
+
+
+[Event "Rated Bullet game"]
+[Site "https://lichess.org/Zx9cVb4n"]
+[Date "2024.06.01"]
+[White "speedy_gonzo"]
+[Black "tim_lernt_schach"]
+[Result "1-0"]
+[WhiteElo "1258"]
+[BlackElo "1197"]
+[Variant "Standard"]
+[TimeControl "60+0"]
+[ECO "C50"]
+[Opening "Italian Game"]
+[Termination "Time forfeit"]
+
+1. e4 { [%clk 0:01:00] } 1... e5 { [%clk 0:01:00] } 2. Nf3 { [%clk 0:00:59] } 2... Nc6 { [%clk 0:00:57] } 3. Bc4 { [%clk 0:00:58] } 3... Bc5 { [%clk 0:00:41] } 4. c3 { [%clk 0:00:57] } 4... Nf6 { [%clk 0:00:19] } 5. d4 { [%clk 0:00:56] } 5... exd4 { [%clk 0:00:02] } 6. cxd4 { [%clk 0:00:55] } 1-0
+
+
+[Event "Casual Blitz game"]
+[Site "https://lichess.org/Mn8bVc2x"]
+[Date "2024.06.02"]
+[White "tim_lernt_schach"]
+[Black "Anonymous"]
+[Result "*"]
+[Variant "Standard"]
+[TimeControl "300+0"]
+[ECO "B20"]
+[Opening "Sicilian Defense"]
+[Termination "Unterminated"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *

@@ -357,7 +357,7 @@ Nc6 {Der Springer kehrt ins Zentrum zurück und greift d4 an. Du hast volles Geg
       'Im Endspiel hilft dir die bessere Bauernstruktur mit dem zusätzlichen Zentrumsbauern.',
     ],
     watch: [
-      'Im Morra-Gambit nach 6.Lc4 nicht sofort Sf6 spielen: Es folgt e5 mit starkem Angriff. Erst e6, dann Sf6.',
+      'Im Morra-Gambit nach 6.Lc4 nicht sofort Sf6 spielen: Es folgt e5, und der naheliegende Zug Sxe5 kostet nach Sxe5 dxe5 Lxf7+ die Dame. Erst e6, dann Sf6.',
       'Nach 2.Sf3 d6 3.c3 Sf6 4.Le2 nicht auf e4 schlagen: Da4+ gewinnt den Springer.',
       'Der Bauer d6 und das Feld d5 sind nach e5 deine empfindlichen Punkte. Tausche nicht leichtfertig die Figuren, die d5 decken.',
       'Rochiere nicht automatisch kurz, wenn Weiß lang rochiert und g4 gespielt hat, ohne dass dein Gegenspiel am Damenflügel läuft.',
@@ -457,7 +457,7 @@ c5 {Der Bauer kontrolliert d4 von der Flanke. Spielt Weiß d4, tauschst du einen
     Nc6 {Der Springer kontrolliert e5 und d4.}
     5. Nf3 {Weiß entwickelt sich weiter. Sichere das Feld e5.}
     d6 {Der Bauer verhindert e5 und öffnet den Läufer c8.}
-    6. Bc4 {Der Läufer zielt auf f7. Spiel jetzt noch nicht Sf6, sonst kommt e5 sehr stark.}
+    6. Bc4 {Der Läufer zielt auf f7. Spiel jetzt noch nicht Sf6, sonst kommt e5 und du musst sehr genau spielen.}
     e6 {Der Bauer nimmt dem Läufer c4 die Sicht auf f7. Erst danach entwickelst du den Springer.}
     7. O-O {Weiß rochiert und will De2 und Td1 spielen. Jetzt ist Zeit für den Springer.}
     Nf6 {Der Springer kann nun gefahrlos nach f6.}
@@ -860,7 +860,7 @@ b5 {Dein Angriff rollt. Als Nächstes kommt b4 gegen den Springer c3, oder du ta
       'In der Vorstoßvariante nach 4.h4 nicht e6 spielen: Mit g4, f3 und h5 wird dein Läufer gefangen. Antworte mit h5.',
       'In der klassischen Variante gehört der Läufer nach h4 mit h6 auf h7 gesichert. Sonst sperrt ihn h5 ein.',
       'Nimm im Panow-Angriff nicht voreilig auf c4. Das hilft der weißen Entwicklung.',
-      'In der Fantasie-Variante nach 3.f3 dxe4 4.fxe4 e5 darf Weiß nicht auf e5 schlagen (Dh4+). Schlage aber selbst nicht auf d4, sondern entwickle mit Lg4.',
+      'In der Fantasie-Variante nach 3.f3 dxe4 4.fxe4 e5 schlägt Weiß besser nicht auf e5: Dh4+ bringt dir Vorteil. Schlage aber selbst nicht auf d4, sondern entwickle mit Lg4.',
     ],
     pgn: `
 1. e4 {Weiß besetzt das Zentrum. Du bereitest den Gegenstoß d5 vor, diesmal mit dem c-Bauern.}
@@ -983,7 +983,7 @@ d5 {Du greifst e4 an. Weiß muss decken, tauschen oder vorrücken.}
   (3. f3 {[Fantasie-Variante] Weiß stützt e4 mit dem f-Bauern und will das Zentrum halten. Das schwächt aber den Königsflügel.}
     dxe4 {Du tauschst im Zentrum.}
     4. fxe4 {Weiß hat zwei Zentrumsbauern, aber der König steht luftig. Schlage sofort zurück.}
-    e5 {Der Gegenstoß. Schlägt Weiß auf e5, folgt Dh4+ mit großem Vorteil.}
+    e5 {Der Gegenstoß. Schlägt Weiß auf e5, folgt Dh4+ mit Vorteil für dich.}
     5. Nf3 {Weiß entwickelt sich und greift e5 an. Fessele den Springer, statt auf d4 zu schlagen.}
     Bg4 {Der Läufer fesselt den Springer und erhöht den Druck auf d4.}
     6. Bc4 {Der Läufer zielt auf f7. Entwickle den Springer zur Deckung.}

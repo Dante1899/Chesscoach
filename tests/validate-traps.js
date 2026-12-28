@@ -1,0 +1,216 @@
+// Prüft die Fallensammlung (web/js/traps.js) ohne Stockfish: Aufbau, Züge, Buchbezug und Texte in beiden Sprachen.
+// Aufruf: node tests/validate-traps.js
+// Was hier nicht geprüft wird – ob die Züge wirklich gewinnen oder verlieren –, prüft tests/traps-stockfish.js.
+const fs = require('fs'), path = require('path');
+const dir = path.join(__dirname, '..', 'web', 'js');
+require(path.join(dir, 'chess.js')); require(path.join(dir, 'book.js'));
+for (const f of fs.readdirSync(dir).filter((n) => /^openings.*\.js$/.test(n))) require(path.join(dir, f));
+require(path.join(dir, 'traps.js'));
+const C = globalThis.SC.Chess, B = globalThis.SC.Book, O = globalThis.SC_OPENINGS || [], T = globalThis.SC_TRAPS;
+
+const LIMIT = { name: 60, ask: 220, hint: 160, explain: 420 };
+const KEYS = {
+  punish: ['id', 'openingId', 'side', 'type', 'name', 'line', 'solution', 'ask', 'hint', 'explain', 'level'],
+  avoid: ['id', 'openingId', 'side', 'type', 'name', 'line', 'tempting', 'refute', 'safe', 'ask', 'hint', 'explain', 'level']
+};
+// Ab diesem Halbzug darf auch der Lernende das Buch verlassen (vorher nur der Gegner)
+const OWN_DEVIATION_FROM = 6;
+
+// ---- Notation in Texten: dieselbe Zerlegung wie tools/i18n-check.js ----
+const MAP = { S: 'N', L: 'B', T: 'R', D: 'Q', K: 'K' };
+const ALLOWED = /Sämisch|Jänisch|Göring|Maróczy|Gligorić|Réti|Grünfeld|Löwenthal|Fegatello|Najdorf/g;
+const GERMAN = /[äöüßÄÖÜ]|\b(der|die|das|und|nicht|ist|den|dem|ein|eine|mit|auf|für|von|du|dein|deine|Zug|Läufer|Springer|Bauer|Turm|Dame|König|Weiß|Schwarz|Rochade|Fesselung|aber|oder|wird|kann|nach)\b/;
+function tokens(s, letters, castle) {
+  const moves = new Set(), squares = new Set(), marked = [];
+  let m;
+  const reP = new RegExp('(?<![A-Za-zÄÖÜäöüß])([' + letters + '])([a-h1-8]?)(x?)([a-h][1-8])(?![a-h0-9])([+#]?)', 'g');
+  while ((m = reP.exec(s))) { const san = (MAP[m[1]] || m[1]) + m[2] + m[3] + m[4]; moves.add(san); marked.push(san + m[5]); }
+  const reC = /(?<![A-Za-z])([a-h])x([a-h][1-8])([+#]?)/g;
+  while ((m = reC.exec(s))) { moves.add(m[1] + 'x' + m[2]); marked.push(m[1] + 'x' + m[2] + m[3]); }
+  if (s.includes(castle + '-' + castle + '-' + castle)) moves.add('O-O-O');
+  if (new RegExp(castle + '-' + castle + '(?!-' + castle + ')').test(s)) moves.add('O-O');
+  const flat = s.replace(new RegExp('[' + letters + '](?=[a-h1-8]?x?[a-h][1-8])', 'g'), ' ').replace(/x(?=[a-h][1-8])/g, ' ');
+  const reS = /(?<![A-Za-z0-9])([a-h][1-8])(?![0-9])/g;
+  while ((m = reS.exec(flat))) squares.add(m[1]);
+  return { moves, squares, marked };
+}
+const tokensDe = (s) => tokens(s, 'KDTLS', '0');
+const tokensEn = (s) => tokens(s, 'KQRBN', 'O');
+const diff = (a, b) => Array.from(a).filter((x) => !b.has(x));
+
+// ---- Brett ----
+/** Spielt UCI-Züge ab der Stellung nach; liefert { ok, sans, at } – at = Index des ersten unzulässigen Zugs. */
+function play(pos, ucis, sans, visit) {
+  for (let i = 0; i < ucis.length; i++) {
+    if (visit) visit(pos);
+    const m = typeof ucis[i] === 'string' ? pos.moveFromUci(ucis[i]) : 0;
+    if (!m) return i;
+    if (sans) sans.push(pos.san(m));
+    pos.make(m);
+  }
+  if (visit) visit(pos);
+  return -1;
+}
+/** Dieselbe Stellung mit der anderen Seite am Zug (für Drohungen, die ein Text nennt); null, wenn das unzulässig wäre. */
+function passed(pos) {
+  if (pos.inCheck()) return null;
+  const f = pos.fen().split(' ');
+  f[1] = f[1] === 'w' ? 'b' : 'w'; f[3] = '-';
+  try { const p = new C.Position(f.join(' ')); return p; } catch (e) { return null; }
+}
+const strip = (san) => san.replace(/[+#]/g, '');
+const isUci = (u) => typeof u === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u);
+const isPair = (p) => p && typeof p === 'object' && typeof p.de === 'string' && typeof p.en === 'string' && Object.keys(p).length === 2;
+
+let failed = 0;
+const ids = new Set(), perOpening = new Map(O.map((o) => [o.id, { punish: 0, avoid: 0 }]));
+const typeCount = { punish: 0, avoid: 0 };
+if (!Array.isArray(T) || !T.length) { console.log('FAIL SC_TRAPS fehlt oder ist leer'); process.exit(1); }
+
+for (const t of T) {
+  const p = [];                                   // Probleme dieser Falle
+  const id = t && typeof t.id === 'string' ? t.id : '(ohne id)';
+  const op = O.find((o) => o.id === (t && t.openingId));
+  let info = '';
+  check: {
+    if (!t || typeof t !== 'object') { p.push('kein Objekt'); break check; }
+    if (!/^[a-z0-9]+(-[a-z0-9]+)+$/.test(id)) p.push('id muss aus Kleinbuchstaben, Ziffern und Bindestrichen bestehen');
+    if (ids.has(id)) p.push('doppelte id');
+    ids.add(id);
+    if (!op) { p.push(`unbekannte openingId „${t.openingId}“`); break check; }
+    if (!id.startsWith(op.id + '-')) p.push('id muss mit der openingId beginnen');
+    if (t.side !== op.side) p.push(`side „${t.side}“ passt nicht zur Eröffnung (${op.side})`);
+    if (t.type !== 'punish' && t.type !== 'avoid') { p.push('type muss punish oder avoid sein'); break check; }
+    if (![1, 2, 3].includes(t.level)) p.push('level muss 1, 2 oder 3 sein');
+    const extra = Object.keys(t).filter((k) => !KEYS[t.type].includes(k)), missing = KEYS[t.type].filter((k) => !(k in t));
+    if (extra.length) p.push('unerwartete Felder: ' + extra.join(', '));
+    if (missing.length) { p.push('fehlende Felder: ' + missing.join(', ')); break check; }
+
+    // Texte: beide Sprachen, Länge, dieselben Züge und Felder
+    for (const k of ['name', 'ask', 'hint', 'explain']) {
+      if (!isPair(t[k])) { p.push(`${k}: erwartet { de, en }`); continue; }
+      for (const l of ['de', 'en']) {
+        const s = t[k][l];
+        if (!s.trim()) p.push(`${k}.${l} ist leer`);
+        if (s.length > LIMIT[k]) p.push(`${k}.${l} ist zu lang (${s.length} > ${LIMIT[k]})`);
+        if (/\s{2,}|^\s|\s$/.test(s)) p.push(`${k}.${l}: überflüssige Leerzeichen`);
+      }
+      const de = t[k].de, en = t[k].en, a = tokensDe(de), b = tokensEn(en);
+      const mm = diff(a.moves, b.moves), em = diff(b.moves, a.moves), ms = diff(a.squares, b.squares), es = diff(b.squares, a.squares);
+      if (mm.length) p.push(`${k}: Züge fehlen im Englischen: ${mm.join(', ')}`);
+      if (em.length) p.push(`${k}: Züge nur im Englischen: ${em.join(', ')}`);
+      if (ms.length) p.push(`${k}: Felder fehlen im Englischen: ${ms.join(', ')}`);
+      if (es.length) p.push(`${k}: Felder nur im Englischen: ${es.join(', ')}`);
+      if (/(?<![A-Za-z])[SLTD]x?[a-h][1-8]/.test(en) || /0-0/.test(en)) p.push(`${k}.en: deutsche Notation`);
+      if (/(?<![A-Za-zÄÖÜäöüß])[NBRQ][a-h1-8]?x?[a-h][1-8]/.test(de) || /O-O/.test(de)) p.push(`${k}.de: englische Notation`);
+      const g = GERMAN.exec(en.replace(ALLOWED, ''));
+      if (g) p.push(`${k}.en: deutscher Rest („${g[0]}“)`);
+      if (k !== 'name' && (en.length < de.length * 0.45 || en.length > de.length * 2.2 + 20)) p.push(`${k}: Längen passen nicht zusammen (${de.length} → ${en.length})`);
+      if (/\bSie\b|\bIhnen\b|\bIhr\b/.test(de)) p.push(`${k}.de: Du-Form verwenden`);
+      if (/"/.test(de + en)) p.push(`${k}: typografische Anführungszeichen verwenden`);
+    }
+
+    // Zugfolge bis zur Aufgabenstellung
+    if (!Array.isArray(t.line) || t.line.length < 2 || !t.line.every(isUci)) { p.push('line: erwartet UCI-Züge'); break check; }
+    const pos = new C.Position(), book = B.forOpening(op), mine = op.side === 'b' ? 1 : 0;
+    const known = new Set(), marks = [];           // Züge, die in der Aufgabe vorkommen oder möglich sind (ohne +/#)
+    const note = (q) => {
+      for (const r of [q, passed(q)]) {
+        if (!r) continue;
+        for (const m of r.legal()) {
+          const san = r.san(m); known.add(strip(san));
+          // dieselbe Schreibweise ohne Zusatz für Ausgangslinie/-reihe (so nennt man den Zug im Fließtext)
+          known.add(strip(san).replace(/^([KQRBN])[a-h1-8](x?[a-h][1-8])$/, '$1$2'));
+          if (/[+#]$/.test(san)) marks.push(san);
+        }
+      }
+    };
+    let bookPlies = 0, off = false;
+    for (let i = 0; i < t.line.length; i++) {
+      note(pos);
+      const m = pos.moveFromUci(t.line[i]);
+      if (!m) { p.push(`line: unzulässiger Zug ${t.line[i]} (Halbzug ${i + 1})`); break check; }
+      if (!off) {
+        if (book.find(pos, t.line[i])) bookPlies++;
+        else {
+          off = true;
+          if (i < 2) p.push('line: die ersten Züge müssen Buchzüge der Eröffnung sein');
+          else if (pos.side === mine && i < OWN_DEVIATION_FROM) p.push(`line: der Lernende verlässt das Buch zu früh (${pos.san(m)} im Halbzug ${i + 1})`);
+        }
+      }
+      pos.make(m);
+    }
+    if (pos.side !== mine) p.push('nach line muss der Lernende am Zug sein');
+    if (!pos.legal().length) p.push('nach line ist die Partie schon zu Ende');
+    info = `${String(t.line.length).padStart(2)} Halbzüge, ${String(bookPlies).padStart(2)} im Buch`;
+    const fen = pos.fen();
+    const sans = { first: '', tempting: '', safe: [] };
+
+    if (t.type === 'punish') {
+      if (!Array.isArray(t.solution) || !t.solution.length || t.solution.length > 7 || !t.solution.every(isUci)) { p.push('solution: erwartet 1–7 UCI-Züge'); break check; }
+      const q = new C.Position(fen), s = [];
+      const bad = play(q, t.solution, s, note);
+      if (bad >= 0) { p.push(`solution: unzulässiger Zug ${t.solution[bad]} (Zug ${bad + 1})`); break check; }
+      if (t.solution.length < 2 && !/#$/.test(s[0])) p.push('solution: mindestens zwei Halbzüge, außer bei Matt in einem Zug');
+      if (t.solution.length % 2 === 0 && !/#$/.test(s[s.length - 1])) p.push('solution: muss mit einem Zug des Lernenden enden');
+      sans.first = s[0];
+    } else {
+      if (!isUci(t.tempting)) { p.push('tempting: erwartet einen UCI-Zug'); break check; }
+      if (!Array.isArray(t.refute) || !t.refute.length || t.refute.length > 7 || !t.refute.every(isUci)) { p.push('refute: erwartet 1–7 UCI-Züge'); break check; }
+      if (!Array.isArray(t.safe) || !t.safe.length || t.safe.length > 3 || !t.safe.every(isUci)) { p.push('safe: erwartet 1–3 UCI-Züge'); break check; }
+      const q = new C.Position(fen), s = [];
+      const bad = play(q, [t.tempting].concat(t.refute), s, note);
+      if (bad === 0) { p.push(`tempting: unzulässiger Zug ${t.tempting}`); break check; }
+      if (bad > 0) { p.push(`refute: unzulässiger Zug ${t.refute[bad - 1]} (Zug ${bad})`); break check; }
+      if (t.refute.length % 2 === 0 && !/#$/.test(s[s.length - 1])) p.push('refute: muss mit einem Zug des Gegners enden');
+      sans.tempting = s[0];
+      if (new Set(t.safe).size !== t.safe.length) p.push('safe: doppelte Züge');
+      if (t.safe.includes(t.tempting)) p.push('tempting darf nicht in safe stehen');
+      for (const u of t.safe) {
+        const r = new C.Position(fen), m = r.moveFromUci(u);
+        if (!m) { p.push(`safe: unzulässiger Zug ${u}`); continue; }
+        sans.safe.push(r.san(m)); r.make(m); note(r);
+      }
+    }
+
+    // Die Aufgabe darf die Lösung nicht verraten
+    const said = (text, lang, san) => (lang === 'de' ? tokensDe(text) : tokensEn(text)).moves.has(strip(san));
+    for (const l of ['de', 'en']) {
+      if (!isPair(t.ask) || !isPair(t.hint)) break;
+      if (t.type === 'punish') {
+        if (said(t.ask[l], l, sans.first)) p.push(`ask.${l} verrät den Lösungszug`);
+        if (said(t.hint[l], l, sans.first)) p.push(`hint.${l} verrät den Lösungszug`);
+      } else {
+        for (const s of sans.safe) if (said(t.ask[l], l, s)) p.push(`ask.${l} verrät einen richtigen Zug`);
+        if (said(t.ask[l], l, sans.tempting)) p.push(`ask.${l} nennt den verlockenden Zug`);
+      }
+    }
+
+    // Züge, die die Texte nennen, müssen in der Aufgabe vorkommen oder dort möglich sein; „+“ und „#“ müssen stimmen
+    for (const k of ['ask', 'hint', 'explain']) {
+      if (!isPair(t[k])) continue;
+      const tok = tokensDe(t[k].de);
+      for (const mv of tok.moves) if (mv !== 'O-O' && mv !== 'O-O-O' && !known.has(mv)) p.push(`${k}: der Zug ${mv} kommt in der Aufgabe nicht vor`);
+      for (const mk of tok.marked) {
+        if (!/[+#]$/.test(mk) || !known.has(strip(mk))) continue;
+        const sign = mk.slice(-1), base = strip(mk);
+        const hit = marks.some((s) => (strip(s) === base || strip(s).replace(/^([KQRBN])[a-h1-8](x?[a-h][1-8])$/, '$1$2') === base) && (sign === '#' ? s.endsWith('#') : true));
+        if (!hit) p.push(`${k}: ${mk} ist in der Aufgabe ${sign === '#' ? 'kein Matt' : 'kein Schach'}`);
+      }
+    }
+    perOpening.get(op.id)[t.type]++; typeCount[t.type]++;
+  }
+  if (p.length) failed++;
+  console.log(`${p.length ? 'FAIL' : 'ok  '} ${id.padEnd(40)} ${(t && t.type || '').padEnd(6)} ${info}`);
+  for (const x of p) console.log('       - ' + x);
+}
+
+console.log('');
+for (const o of O) {
+  const c = perOpening.get(o.id), n = c.punish + c.avoid, ok = n >= 2;
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${o.side} ${o.id.padEnd(24)} ${n} Fallen (${c.punish} bestrafen, ${c.avoid} vermeiden)${ok ? '' : ' – mindestens 2 nötig'}`);
+}
+if (!typeCount.punish || !typeCount.avoid) { failed++; console.log('FAIL beide Aufgabenarten müssen vorkommen'); }
+console.log(failed ? `${failed} Problem(e) in ${T.length} Fallen.` : `${T.length} Fallen geprüft (${typeCount.punish} bestrafen, ${typeCount.avoid} vermeiden), ${O.length} Eröffnungen abgedeckt.`);
+process.exit(failed ? 1 : 0);

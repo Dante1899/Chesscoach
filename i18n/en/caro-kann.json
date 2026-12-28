@@ -47,8 +47,8 @@
     "en": "In the Panov Attack, do not take on c4 prematurely. That helps White's development."
    },
    {
-    "de": "In der Fantasie-Variante nach 3.f3 dxe4 4.fxe4 e5 darf Weiß nicht auf e5 schlagen (Dh4+). Schlage aber selbst nicht auf d4, sondern entwickle mit Lg4.",
-    "en": "In the Fantasy Variation after 3.f3 dxe4 4.fxe4 e5, White must not capture on e5 (Qh4+). But do not capture on d4 yourself; develop with Bg4 instead."
+    "de": "In der Fantasie-Variante nach 3.f3 dxe4 4.fxe4 e5 schlägt Weiß besser nicht auf e5: Dh4+ bringt dir Vorteil. Schlage aber selbst nicht auf d4, sondern entwickle mit Lg4.",
+    "en": "In the Fantasy Variation after 3.f3 dxe4 4.fxe4 e5, White had better not capture on e5: Qh4+ gives you the advantage. But do not capture on d4 yourself; develop with Bg4 instead."
    }
   ]
  },
@@ -764,8 +764,8 @@
   {
    "moves": "1. e4 c6 2. d4 d5 3. f3 dxe4 4. fxe4 e5",
    "by": "you",
-   "de": "Der Gegenstoß. Schlägt Weiß auf e5, folgt Dh4+ mit großem Vorteil.",
-   "en": "The counterthrust. If White captures on e5, Qh4+ follows with a big advantage."
+   "de": "Der Gegenstoß. Schlägt Weiß auf e5, folgt Dh4+ mit Vorteil für dich.",
+   "en": "The counterthrust. If White captures on e5, Qh4+ follows with an advantage for you."
   },
   {
    "moves": "1. e4 c6 2. d4 d5 3. f3 dxe4 4. fxe4 e5 5. Nf3",
