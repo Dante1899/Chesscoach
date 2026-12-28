@@ -34,7 +34,7 @@ check('Ohne gültige Antworten gibt es keine Empfehlung', A.recommend(null, O) =
 // ---------- 2. Empfehlung: alle 4 × 4 × 3 × 3 Kombinationen ----------
 const byId = (id) => O.find((o) => o.id === id);
 const MAX = { rules: 1, casual: 1, regular: 2, club: 3 };
-const COACH = ['full', 'ask', 'propose', 'errors'], LOYALTY = ['high', 'mid', 'low'], KEYS = ['side', 'opening', 'level', 'coach', 'loyalty'];
+const COACH = ['full', 'ask', 'propose', 'errors'], LOYALTY = ['high', 'mid', 'low'], KEYS = ['side', 'opening', 'level', 'coach', 'loyalty', 'predict'];
 const bad = [];
 let combos = 0;
 const all = {};

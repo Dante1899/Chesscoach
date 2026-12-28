@@ -96,6 +96,16 @@
     planning: ['high', 'mid', 'mid', 'low'],
     play: ['high', 'mid', 'low', 'low'],
   };
+  /**
+   * „Vorausdenken“ (Fragen vor der Erklärung: 'off' | 'some' | 'often') je Ziel; Spalten: rules, casual, regular, club.
+   * Wer vorausplanen lernen möchte, bekommt die Fragen; wer mit Erfahrung Eröffnungen lernt, gelegentlich.
+   */
+  const PREDICT_BY_GOAL = {
+    openings: ['off', 'off', 'some', 'some'],
+    blunders: ['off', 'off', 'off', 'off'],
+    planning: ['some', 'some', 'often', 'often'],
+    play: ['off', 'off', 'off', 'off'],
+  };
 
   // ---------- Empfehlung: die Begründungen („Weil du …“) ----------
 
@@ -135,6 +145,19 @@
       mid: L('Weil du auch eigene Entscheidungen üben möchtest: Der Computer weicht gelegentlich von der Theorie ab.', 'Because you also want to practice your own decisions: The computer deviates from theory occasionally.'),
       low: L('Weil du Erfahrung hast: Der Computer weicht früh von der Theorie ab, und du reagierst selbstständig.', 'Because you have experience: The computer deviates from theory early, and you react on your own.'),
     },
+    predict: {
+      'planning:often': L('Weil du vorausplanen lernen möchtest und schon Erfahrung hast: Der Coach fragt dich oft, was der Gegner antwortet und welcher Plan passt – erst danach zeigt er es.',
+        'Because you want to learn to plan ahead and already have experience: The coach often asks you what your opponent will reply and which plan fits – only then does it show you.'),
+      'planning:some': L('Weil du vorausplanen lernen möchtest: Der Coach fragt dich gelegentlich, was der Gegner antwortet und welcher Plan passt – erst danach zeigt er es.',
+        'Because you want to learn to plan ahead: The coach asks you now and then what your opponent will reply and which plan fits – only then does it show you.'),
+      'openings:some': L('Weil du Eröffnungen lernen möchtest und schon Erfahrung hast: Gelegentlich überlegst du zuerst selbst, wie die Theorie antwortet.',
+        'Because you want to learn openings and already have experience: Now and then you first work out yourself how theory replies.'),
+      'openings:off': L('Weil du die Eröffnung erst kennenlernst: Der Coach zeigt und erklärt, ohne dich zwischendurch abzufragen.',
+        'Because you are just getting to know the opening: The coach shows and explains without quizzing you in between.'),
+      'blunders:off': L('Weil du weniger Figuren einstellen möchtest: Der Coach lenkt dich nicht mit Zwischenfragen von deinen eigenen Zügen ab.',
+        'Because you want to lose fewer pieces: The coach does not distract you from your own moves with questions in between.'),
+      'play:off': L('Weil du einfach spielen möchtest: Der Coach stellt keine Zwischenfragen.', 'Because you just want to play: The coach does not ask any questions in between.'),
+    },
   };
   const pick = (table, key, fallbackKey) => table[key] || table[fallbackKey];
 
@@ -160,7 +183,7 @@
 
   /**
    * Empfehlung aus den Antworten. `openings`: die Eröffnungsdaten (SC_OPENINGS: id, side, level, tags).
-   * Liefert { side, openingId, level, coach, loyalty, reasons: [{ key, de, en }] } – je Entscheidung eine Begründung
+   * Liefert { side, openingId, level, coach, loyalty, predict, reasons: [{ key, de, en }] } – je Entscheidung eine Begründung
    * (key nennt das Feld, zu dem sie gehört). Weitere Felder können später hinzukommen. Ungültige Antworten: null.
    */
   function recommend(answers, openings) {
@@ -172,15 +195,17 @@
     const op = chooseOpening(a, side, openings);
     const coach = COACH_BY_GOAL[a.goal][col];
     const loyalty = LOYALTY_BY_GOAL[a.goal][col];
+    const predict = PREDICT_BY_GOAL[a.goal][col];
     const reason = (key, text) => ({ key, de: text.de, en: text.en });
     return {
-      side, openingId: op.id, level: exp.level, coach, loyalty,
+      side, openingId: op.id, level: exp.level, coach, loyalty, predict,
       reasons: [
         reason('side', WHY.side[a.side === 'any' ? (newcomer ? 'anyNew' : 'any') : a.side]),
         reason('opening', WHY.opening[op.why]),
         reason('level', WHY.level[a.experience]),
         reason('coach', WHY.coach[a.goal + ':' + coach]),
         reason('loyalty', pick(WHY.loyalty, a.goal + ':' + loyalty, loyalty)),
+        reason('predict', WHY.predict[a.goal + ':' + predict]),
       ],
     };
   }
@@ -271,7 +296,7 @@
   }
 
   SC.Advisor = {
-    QUESTIONS, EXPERIENCE, BY_EXPERIENCE, OPENING_WISHES, COACH_BY_GOAL, LOYALTY_BY_GOAL, ADJUST, KINDS, FREE_ID,
+    QUESTIONS, EXPERIENCE, BY_EXPERIENCE, OPENING_WISHES, COACH_BY_GOAL, LOYALTY_BY_GOAL, PREDICT_BY_GOAL, ADJUST, KINDS, FREE_ID,
     question, sanitize, missing, recommend, adjust, sanitizeSnooze, snooze,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = SC.Advisor;

@@ -6,7 +6,10 @@
  *   games[].loy    Eröffnungstreue des Computers in dieser Partie: 'high' | 'mid' | 'low' | '' (unbekannt)
  *   drills[id]     runsMain/bestMain und runsVary/bestVary: Durchgänge und Bestwert getrennt nach „Hauptvariante“ und
  *                  „mit Abweichungen“; runs/best zählen weiterhin alles zusammen
- *   path[id][key]  Zahlen je Eröffnung für den Lernpfad, z. B. idea = wie weit die Hauptvariante durchgespielt wurde */
+ *   path[id][key]  Zahlen je Eröffnung für den Lernpfad, z. B. idea = wie weit die Hauptvariante durchgespielt wurde
+ *   predict        „Vorausdenken“: beantwortete Fragen (n) und richtige Antworten (ok), getrennt nach reply („Was
+ *                  antwortet der Gegner?“) und plan („Welcher Plan passt jetzt?“); log: die letzten Antworten als
+ *                  Folge aus '1' (richtig) und '0' (falsch), die jüngste zuletzt */
 (function (root) {
   'use strict';
   const SC = root.SC = root.SC || {};
@@ -21,8 +24,11 @@
   const OP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, FACT_KEY = /^[a-z][A-Za-z0-9]{0,19}$/;
   const MAX_PATHS = 60, MAX_FACTS = 16, MAX_FACT = 1e14;
   const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  /** Vorausdenken: Arten von Fragen, Länge des Verlaufs und Größe eines Abschnitts der Verlaufslinie. */
+  const PREDICT_KINDS = ['reply', 'plan'], MAX_LOG = 60, LOG_BLOCK = 6, MAX_COUNT = 1e6;
 
-  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {} }; }
+  function emptyPredict() { return { reply: { n: 0, ok: 0 }, plan: { n: 0, ok: 0 }, log: '' }; }
+  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {}, predict: emptyPredict() }; }
 
   const int = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : dflt);
   const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
@@ -79,6 +85,16 @@
         }
         if (Object.keys(facts).length) p.path[id] = facts;
       }
+    }
+    const pr = raw.predict;
+    if (pr && typeof pr === 'object' && !Array.isArray(pr)) {
+      for (const kind of PREDICT_KINDS) {
+        const c = pr[kind];
+        if (!c || typeof c !== 'object') continue;
+        const n = int(c.n, 0, MAX_COUNT, 0);
+        p.predict[kind] = { n, ok: Math.min(n, int(c.ok, 0, MAX_COUNT, 0)) };
+      }
+      if (typeof pr.log === 'string') p.predict.log = pr.log.replace(/[^01]/g, '').slice(-MAX_LOG);
     }
     return p;
   }
@@ -170,6 +186,41 @@
     return true;
   }
 
+  /** Vorausdenken: trägt eine beantwortete Frage ein. kind: 'reply' | 'plan'. Liefert true, wenn gezählt wurde. */
+  function predictAnswer(p, kind, right) {
+    if (!p || typeof p !== 'object' || !PREDICT_KINDS.includes(kind)) return false;
+    if (!p.predict || typeof p.predict !== 'object') p.predict = emptyPredict();
+    const c = p.predict[kind] && typeof p.predict[kind] === 'object' ? p.predict[kind] : (p.predict[kind] = { n: 0, ok: 0 });
+    c.n = int(c.n, 0, MAX_COUNT, 0); c.ok = Math.min(c.n, int(c.ok, 0, MAX_COUNT, 0));
+    if (c.n >= MAX_COUNT) return false;
+    c.n += 1;
+    if (right) c.ok += 1;
+    p.predict.log = ((typeof p.predict.log === 'string' ? p.predict.log : '') + (right ? '1' : '0')).slice(-MAX_LOG);
+    return true;
+  }
+
+  /**
+   * Vorausdenken in Zahlen: { n, ok, reply: { n, ok }, plan: { n, ok }, series }. series: Trefferquote in Prozent je
+   * Abschnitt von sechs aufeinanderfolgenden Antworten (älteste zuerst) – erst ab drei vollen Abschnitten lohnt eine Linie.
+   */
+  function predictStats(p) {
+    const pr = p && p.predict && typeof p.predict === 'object' ? p.predict : emptyPredict();
+    const of = (kind) => {
+      const c = pr[kind] && typeof pr[kind] === 'object' ? pr[kind] : {};
+      const n = int(c.n, 0, MAX_COUNT, 0);
+      return { n, ok: Math.min(n, int(c.ok, 0, MAX_COUNT, 0)) };
+    };
+    const reply = of('reply'), plan = of('plan');
+    const log = typeof pr.log === 'string' ? pr.log.replace(/[^01]/g, '').slice(-MAX_LOG) : '';
+    const series = [];
+    // volle Abschnitte, vom jüngsten Eintrag aus gezählt: Ein angefangener Abschnitt am Anfang bleibt weg
+    for (let end = log.length; end - LOG_BLOCK >= 0; end -= LOG_BLOCK) {
+      const part = log.slice(end - LOG_BLOCK, end);
+      series.unshift(Math.round((part.split('1').length - 1) / LOG_BLOCK * 100));
+    }
+    return { n: reply.n + plan.n, ok: reply.ok + plan.ok, reply, plan, series };
+  }
+
   const mean = (list) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null);
 
   function stats(p) {
@@ -189,6 +240,9 @@
     });
   }
 
-  SC.Profile = { empty, sanitize, recordGame, addMistake, removeMistake, due, grade, drillResult, fact, setFact, stats, INTERVALS, DAY };
+  SC.Profile = {
+    empty, sanitize, recordGame, addMistake, removeMistake, due, grade, drillResult, fact, setFact, stats, predictAnswer, predictStats,
+    INTERVALS, DAY,
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = SC.Profile;
 })(typeof self !== 'undefined' ? self : globalThis);

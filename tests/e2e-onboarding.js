@@ -91,7 +91,7 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
   check('Vorschlag nennt Farbe, Eröffnung mit Kurzbeschreibung, Stufe mit Namen, Coaching und Eröffnungstreue',
     t.includes('Schwarz') && t.includes(opName) && t.includes(opSum) && /Stufe 3 – Gelegenheitsspieler/.test(t) && t.includes('Vorschlagen') && t.includes('Du schlägst zuerst selbst einen Zug vor') && /Weicht gelegentlich ab/.test(t), t.replace(/\s+/g, ' ').slice(0, 120));
   const whys = await p.$$eval('#welcomeRec .rec-why', (els) => els.map((e) => e.textContent));
-  check('Jede der fünf Entscheidungen ist begründet („Weil du …“)', whys.length === 5 && whys.every((w) => /^Weil (du|dir) /.test(w)), whys.join(' ¦ ').slice(0, 140));
+  check('Jede der sechs Entscheidungen ist begründet („Weil du …“)', whys.length === 6 && whys.every((w) => /^Weil (du|dir) /.test(w)), whys.join(' ¦ ').slice(0, 140));
   check('Fokus liegt auf „So starten“', (await p.evaluate(() => document.activeElement.id)) === 'welcomeStart');
   s = await state(p);
   check('Antworten sind gespeichert, die Einstellungen noch unverändert', JSON.stringify(s.settings.about) === JSON.stringify(A1) && same(s.settings, DEFAULT));
@@ -347,7 +347,7 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
     const enName = await p.evaluate((id) => (id === 'frei' ? 'Free play' : SC.I18n.opening(SC_OPENINGS.find((o) => o.id === id)).name), rec.openingId);
     check(`${name}: Empfehlung auf Englisch`, JSON.stringify(rec) === JSON.stringify(want) && t.includes(enName) && /Because you/.test(t) && /Start like this/.test(t) && /Adjust it myself/.test(t) && /White/.test(t), `${rec.openingId}: ${t.replace(/\s+/g, ' ').slice(0, 70)}`);
     const whysEn = await p.$$eval('#welcomeRec .rec-why', (els) => els.map((e) => e.textContent));
-    check(`${name}: fünf Begründungen (“Because you …”)`, whysEn.length === 5 && whysEn.every((w) => /^Because you /.test(w)), whysEn.join(' ¦ ').slice(0, 120));
+    check(`${name}: sechs Begründungen (“Because you …”)`, whysEn.length === 6 && whysEn.every((w) => /^Because you /.test(w)), whysEn.join(' ¦ ').slice(0, 120));
     await clean(p, `${name}: Empfehlung ohne deutsche Texte`);
     check(`${name}: kein Querscrollen`, (await overflow(p)) <= 1 && (await fits(p, '#dlgWelcome')));
     await p.click('#welcomeStart');

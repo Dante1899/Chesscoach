@@ -614,3 +614,30 @@ button { font: inherit; color: inherit; }
 .strip .path-hint { margin: 0; background: var(--surface); }
 .strip .path-hint-done { background: var(--good-soft); }
 .op-path { font-size: 12.5px; font-weight: 700; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Vorausdenken: Frage mit drei Antworten im Reiter „Coach“, Ergebnis als Hinweis über der Erklärung */
+.quiz .h2 { margin: 0 0 6px; }
+.quiz-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+.quiz-opts:has(.quiz-plan) { grid-template-columns: minmax(0, 1fr); }
+.quiz-opt {
+  display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 12px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; color: var(--ink);
+  font: 700 19px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background-color .12s, border-color .12s, transform .06s;
+}
+.quiz-plan { justify-content: flex-start; text-align: left; font-size: 15.5px; font-weight: 600; line-height: 1.35; }
+.quiz-opt:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.quiz-opt:active:not(:disabled) { transform: translateY(1px); }
+.quiz-opt:disabled { opacity: .45; cursor: default; text-decoration: line-through; }
+.quiz-result { margin: 0 0 10px; }
+.quiz-result > div { min-width: 0; }
+.quiz-result p { margin: 0 0 4px; }
+.quiz-result p.quiz-marks { font-family: var(--font-ui); font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+/* Telefon: Der Coach-Bereich unter dem Brett ist niedrig – die Frage rückt zusammen, damit die Antworten ohne Rollen zu sehen sind */
+@media (max-width: 479px) {
+  .quiz[data-kind="plan"] .kicker, .quiz[data-kind="plan"] p.ask { display: none; }
+  .quiz .h2 { font-size: 21px; }
+  .quiz-opts { gap: 6px; margin-top: 8px; }
+  .quiz-plan { min-height: 44px; padding: 6px 10px; font-size: 14.5px; line-height: 1.3; }
+  .quiz .actions { margin-top: 8px; }
+}

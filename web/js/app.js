@@ -2,7 +2,7 @@
  * Alle Texte werden als Textknoten eingefügt (kein innerHTML), es gibt keine Netzwerkzugriffe. */
 (function () {
   'use strict';
-  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n, Advisor = SC.Advisor, Path = SC.Path;
+  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n, Advisor = SC.Advisor, Path = SC.Path, Predict = SC.Predict;
   /** Text in der eingestellten Sprache: t('deutsch', 'english'). Gewählt wird beim Aufruf, nie beim Laden. */
   const t = SC.t;
   const $ = (id) => document.getElementById(id);
@@ -87,6 +87,12 @@
     get low() { return t('Weicht früh ab', 'Deviates early'); },
   };
   const LOYALTIES = ['high', 'mid', 'low'];
+  /** „Vorausdenken“: Der Coach fragt zuerst dich, bevor er die Antwort des Gegners oder den Plan zeigt (predict.js). */
+  const PREDICT = {
+    off: { get name() { return t('Aus', 'Off'); }, get desc() { return t('Der Coach stellt keine Zwischenfragen: Er zeigt und erklärt sofort.', 'The coach does not ask any questions in between: It shows and explains right away.'); } },
+    some: { get name() { return t('Gelegentlich', 'Now and then'); }, get desc() { return t('Etwa bei jedem dritten Zug fragt der Coach zuerst dich: Was antwortet der Gegner? Welcher Plan passt jetzt? Erst danach zeigt er es.', 'About every third move the coach asks you first: What will your opponent reply? Which plan fits now? Only then does it show you.'); } },
+    often: { get name() { return t('Oft', 'Often'); }, get desc() { return t('Bei jeder passenden Gelegenheit fragt der Coach zuerst dich, bevor er die Antwort des Gegners oder den Plan zeigt.', 'At every suitable opportunity the coach asks you first before it shows the reply of your opponent or the plan.'); } },
+  };
   const difficulty = (level) => [null, t('Für Einsteiger', 'For beginners'), t('Mittel', 'Intermediate'), t('Anspruchsvoll', 'Advanced')][level] || '';
   const FREE_DE = {
     id: 'frei', name: 'Freies Spiel', side: 'wb', eco: '', level: 1, tags: ['Ohne Vorgabe', 'Grundsätze'],
@@ -131,7 +137,7 @@
   /** Deutscher Name als sprachunabhängige Kennung (die Einträge der Bücher tragen ihn als nameDe). */
   const nameKey = (o) => o.nameDe || o.name;
 
-  const DEFAULTS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, sound: true, split: 57 };
+  const DEFAULTS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'off', theme: 'auto', arrows: true, evalbar: true, sound: true, split: 57 };
   /**
    * Grundeinstellungen; die Sprache richtet sich nach dem Gerät, solange keine gewählt wurde.
    * Einstieg: `onboarded` (Begrüßung wurde gezeigt), `about` (Antworten auf die vier Fragen oder null),
@@ -214,6 +220,7 @@
       game: g ? {
         id: g.id, start: g.start, moves: g.moves, sans: g.sans, sanEn: g.sanEn, turns: g.turns, fb: g.fb, evals: g.evals,
         result: g.result, userSide: g.userSide, openingId: g.opening.id, level: g.level, loyalty: loyaltyOf(g), home: g.home, switches: g.switches,
+        pq: g.pq || null,
         flipped: T ? T.stashFlipped : (board ? board.flipped : false),
       } : null,
       profile: P,
@@ -238,6 +245,7 @@
     if (Number.isInteger(raw.level) && raw.level >= 1 && raw.level <= 6) s.level = raw.level;
     if (Object.keys(COACH_MODES).includes(raw.coach)) s.coach = raw.coach;
     if (LOYALTIES.includes(raw.loyalty)) s.loyalty = raw.loyalty;
+    if (Predict.MODES.includes(raw.predict)) s.predict = raw.predict;
     if (['auto', 'light', 'dark'].includes(raw.theme)) s.theme = raw.theme;
     if (typeof raw.arrows === 'boolean') s.arrows = raw.arrows;
     if (typeof raw.evalbar === 'boolean') s.evalbar = raw.evalbar;
@@ -261,7 +269,7 @@
       start: C.START_FEN, moves: [], sans: [], sanEn: [], turns: {}, fb: {}, evals: {},
       pos: new C.Position(), opening, book: SC.Book.forOpening(opening), userSide, level: S.level, loyalty: S.loyalty,
       status: 'user', result: null, view: null, preview: null, an: {}, anP: {}, hint: 0, selCand: null, proposal: null,
-      home: opening.id, switches: [],
+      home: opening.id, switches: [], quiz: null, pq: Predict.emptyGame(),
     };
   }
   /** Eröffnungstreue, mit der diese Partie gespielt wird (ältere Spielstände kennen nur die Einstellung). */
@@ -297,7 +305,9 @@
         status: 'user', result: g.result || null, view: null, preview: null, an: {}, anP: {}, hint: 0, selCand: null, proposal: null,
         home: typeof g.home === 'string' && openingById(g.home).id === g.home ? g.home : opening.id,
         switches: Array.isArray(g.switches) ? g.switches.filter((x) => x && Number.isInteger(x.ply) && typeof x.from === 'string' && openingById(x.from).id === x.from).slice(0, 20).map((x) => ({ ply: x.ply, from: x.from })) : [],
+        quiz: null, pq: Predict.sanitizeGame(g.pq),
       };
+      restoreQuizData(G);
       // Notation aus der Zugliste neu ableiten statt gespeicherten Text zu vertrauen
       const p = new C.Position();
       for (const u of G.moves) { const m = p.moveFromUci(u); const san = p.san(m); G.sanEn.push(san); G.sans.push(C.sanDe(san)); p.make(m); }
@@ -348,6 +358,7 @@
     const ply = G.moves.length, gen = G.gen;
     const turn = G.turns[ply] || (G.turns[ply] = { ply });
     G.status = 'user'; G.hint = 0; G.selCand = null; G.proposal = null; G.focus = null;
+    if (G.quiz) G.quiz = null;
     if (G.book && !G.book.lookup(G.pos).length) {
       // Der Gegner hat das gewählte Buch verlassen – kennt eine andere Strategie die Stellung?
       const found = recognizeOther(G.pos, null, G.moves, false);
@@ -355,8 +366,11 @@
     }
     const ctx = { pos: G.pos, book: G.book, analysis: G.an[ply] || null, userSide: G.userSide, ply, opening: G.opening };
     turn.plan = Coach.buildPlan(ctx);
+    if (S.predict !== 'off') preparePlanQuiz(turn, ply);
     render();
     requestAnalysis(ply).then((an) => {
+      // ohne Analyse gibt es auch keine Planfrage: Der Plan erscheint dann wie gewohnt
+      if (!an && G && G.gen === gen && G.moves.length === ply && planQuiz()) { G.quiz = null; renderOverlay(); renderCoach(); }
       if (!an || !G || G.gen !== gen || G.moves.length !== ply) return;
       if (an.lines && an.lines.length) {
         turn.eval = an.lines[0].score;
@@ -371,6 +385,7 @@
       if (turn.plan.source !== 'book') {
         turn.plan = Coach.buildPlan({ pos: G.pos, book: G.book, analysis: an, userSide: G.userSide, ply, opening: G.opening });
       }
+      if (G.quiz) openPlanQuiz(ply);
       // nur Coach-Bereich und Pfeile auffrischen: eine laufende Figurenauswahl bleibt erhalten
       renderOverlay(); renderEval(); renderCoach();
       save();
@@ -447,7 +462,14 @@
     let uci = null, theory = '';
     const entries = G.book ? G.book.lookup(G.pos) : [];
     if (G.drill && !entries.length) { drillDone(); return; }
-    if ((G.drill && !G.drill.vary) || (entries.length && !G.drill && loyaltyOf(G) === 'high' && beforeKeyPosition(ply))) {
+    if (G.quiz) G.quiz = null;
+    // Vorausdenken: Eine Frage, die schon offen war (Neuladen, Übung dazwischen), wird mit derselben Antwort wieder gestellt
+    const held = S.predict !== 'off' ? heldReply(ply) : null;
+    if (held) {
+      uci = held.uci;
+      const th = G.book && !G.book.find(G.pos, uci) ? theoryReply(G.pos) : null;
+      if (th && th.uci === uci) theory = th.line;
+    } else if ((G.drill && !G.drill.vary) || (entries.length && !G.drill && loyaltyOf(G) === 'high' && beforeKeyPosition(ply))) {
       // bis die gewählte Eröffnung auf dem Brett steht, bleibt der Computer bei der Hauptvariante
       uci = entries[0].uci;
     } else if (entries.length && (G.drill || !deviates(ply))) {
@@ -466,6 +488,12 @@
         uci = res && res.move;
       }
     }
+    // Vorausdenken: Der Zug steht fest, bleibt aber zurück, bis die Frage „Was antwortet der Gegner?“ beantwortet ist
+    let asked = null;
+    if (S.predict !== 'off' && uci) {
+      asked = await askReply(ply, gen, uci, entries, !!held);
+      if (!G || G.gen !== gen || G.moves.length !== ply) return;
+    }
     await delay(Math.max(0, 700 - (Date.now() - t0)));
     if (!G || G.gen !== gen || G.moves.length !== ply) return;
     const m = uci ? G.pos.moveFromUci(uci) : 0;
@@ -476,7 +504,9 @@
     if (theory && !entry) reply.theory = theory;
     pushMove(m);
     G.turns[ply + 1] = { ply: ply + 1, reply };
-    $('announce').textContent = t(`${sideWord(G.userSide ^ 1)} spielt ${reply.sanDe}.`, `${sideWord(G.userSide ^ 1)} plays ${reply.sanDe}.`);
+    if (asked) G.turns[ply + 1].predict = asked;
+    $('announce').textContent = (asked ? (asked.right ? t('Richtig. ', 'Correct. ') : t('Nicht ganz. ', 'Not quite. ')) : '')
+      + t(`${sideWord(G.userSide ^ 1)} spielt ${reply.sanDe}.`, `${sideWord(G.userSide ^ 1)} plays ${reply.sanDe}.`);
     const res = G.pos.result();
     if (res) { finish(res); return; }
     beginUserTurn();
@@ -505,6 +535,7 @@
    * oder nennt eine Alternative; gezogen wird erst mit playProposal().
    */
   function propose(m) {
+    closePlanQuiz(null); // wer zieht, hat sich entschieden: Eine offene Planfrage entfällt
     const ply = G.moves.length, gen = G.gen;
     const uci = G.pos.uci(m), sanDe = C.sanDe(G.pos.san(m));
     let bookEntries = G.book ? G.book.lookup(G.pos) : [];
@@ -560,6 +591,7 @@
   }
 
   function userMove(m) {
+    closePlanQuiz(null);
     const ply = G.moves.length;
     const before = G.moves.slice();
     const uci = G.pos.uci(m);
@@ -621,6 +653,326 @@
     }
   }
 
+  // ---------- Vorausdenken: Der Coach fragt, bevor er erklärt ----------
+  // Welche Antworten zur Wahl stehen und wann gefragt wird, entscheidet predict.js; hier stehen Ablauf und Anzeige.
+  // G.quiz ist die gerade offene Frage (nicht gespeichert), G.pq der Stand der Partie (gespeichert, siehe emptyGame).
+
+  /** Stand der Fragen in dieser Partie (Übungsstellungen und ältere Spielstände bekommen ihn bei Bedarf). */
+  function pqOf(g) { return g.pq || (g.pq = Predict.emptyGame()); }
+  /** In Übungen, im Fehlertraining und beim Ansehen einer Eröffnung wird nicht gefragt. */
+  const quizAllowed = () => S.predict !== 'off' && !!G && !T && !G.drill && !G.puzzle && !G.study;
+  /** Die offene Frage „Was antwortet der Gegner?“ (der Zug des Computers wird so lange zurückgehalten) oder null. */
+  const replyQuiz = () => (G && G.quiz && G.quiz.kind === 'reply' && G.quiz.state === 'ask' ? G.quiz : null);
+  /** Die Frage „Welcher Plan passt jetzt?“: state 'wait' (die Analyse läuft noch) oder 'ask' – oder null. */
+  const planQuiz = () => (G && G.quiz && G.quiz.kind === 'plan' ? G.quiz : null);
+
+  /** Geladene Partie: Ergebnisse früherer Fragen prüfen, eine zurückgehaltene Antwort nur behalten, wenn sie noch passt. */
+  function restoreQuizData(g) {
+    for (const k of Object.keys(g.turns)) {
+      const turn = g.turns[k];
+      if (!turn || typeof turn !== 'object') continue;
+      if ('predict' in turn) { const r = Predict.sanitizeReplyResult(turn.predict); if (r) turn.predict = r; else delete turn.predict; }
+      if ('planQuiz' in turn) { const r = Predict.sanitizePlanResult(turn.planQuiz); if (r) turn.planQuiz = r; else delete turn.planQuiz; }
+    }
+    const h = g.pq.hold;
+    if (h && (h.ply !== g.moves.length || g.pos.side === g.userSide || !g.pos.moveFromUci(h.uci))) g.pq.hold = null;
+  }
+
+  /** Die zurückgehaltene Antwort einer Frage, die schon offen war: Sie wird mit demselben Zug noch einmal gestellt. */
+  function heldReply(ply) {
+    const h = G.pq && G.pq.hold;
+    return h && quizAllowed() && h.ply === ply && G.pos.moveFromUci(h.uci) ? h : null;
+  }
+
+  /**
+   * Weitere Kandidaten des Rechenkerns für den Gegner: kurz gerechnet und höchstens anderthalb Sekunden abgewartet.
+   * Gerechnet wird auf dem Rechenkern des Gegners – der hat seinen Zug schon gefunden, und der Coach bewertet
+   * währenddessen ungestört deinen Zug.
+   */
+  function replyCandidates(game, ply) {
+    const job = oppEngine.request('analyze', { start: game.start, moves: game.moves.slice(0, ply), multipv: 4, timeMs: 300, minDepth: 5, maxMs: 1200, threat: false })
+      .then((an) => (an && an.lines) || null).catch(() => null);
+    return Promise.race([job, delay(1500).then(() => null)]);
+  }
+
+  /**
+   * Fragt vor dem Zug des Computers „Was antwortet der Gegner?“ – wenn die Einstellung es will und die Frage lohnt
+   * (kein erzwungener Zug, drei vernünftige Antworten). `again`: Die Frage war schon offen und wird nur wiederholt.
+   * Wartet auf die Antwort und liefert das Ergebnis { opts, real, chosen, right, via } – oder null, wenn nicht gefragt,
+   * übersprungen oder die Stellung inzwischen eine andere ist.
+   */
+  async function askReply(ply, gen, uci, entries, again) {
+    if (!quizAllowed() || G.status !== 'cpu') return null;
+    const game = G, pq = pqOf(game), pos = game.pos;
+    const m = pos.moveFromUci(uci);
+    if (!m || Predict.replyBlocked(pos, uci)) { pq.hold = null; return null; }
+    if (!again) {
+      const entry = game.book ? game.book.find(pos, uci) : null;
+      // lehrreich: Buchzug mit Kommentar oder eine Antwort, die etwas droht
+      let instructive = !!(entry && entry.comment);
+      if (!instructive && S.predict === 'some') instructive = Coach.describeReply({ pos, move: m, entry, userSide: game.userSide, ply }).warnings.length > 0;
+      if (!Predict.wantsReply({ mode: S.predict, ply, last: pq.last, top: pq.top, instructive })) return null;
+    }
+    // Ablenker: andere Buchzüge; reichen sie nicht, die Kandidaten des Rechenkerns und naheliegende Züge
+    const others = entries.filter((e) => e.uci !== uci);
+    let built = others.length >= 2 ? Predict.replyOptions({ pos, uci, book: others, rng: Math.random }) : null;
+    if (!built) {
+      const lines = await replyCandidates(game, ply);
+      if (G !== game || game.gen !== gen || game.moves.length !== ply || !quizAllowed()) return null;
+      built = Predict.replyOptions({ pos, uci, book: others, engine: lines, rng: Math.random });
+    }
+    if (!built) { pq.hold = null; return null; }
+    if (!again) { pq.prev = pq.last; pq.last = ply; }
+    pq.hold = { ply, uci };
+    const q = { kind: 'reply', state: 'ask', ply, uci, options: built.options, cut: -1, fresh: true, resolve: null };
+    game.quiz = q;
+    const chosen = await new Promise((resolve) => {
+      q.resolve = resolve;
+      selectTab('Coach');
+      render();
+      const opp = sideWord(game.userSide ^ 1);
+      const list = q.options.map((o) => C.sanDe(pos.san(pos.moveFromUci(o.uci)))).join(', ');
+      $('announce').textContent = t(`Frage: Was antwortet ${opp}? Zur Wahl stehen ${list}.`, `Question: What will ${opp} reply? The choices are ${list}.`);
+      save();
+    });
+    if (G !== game || game.gen !== gen || game.moves.length !== ply) return null;
+    game.quiz = null; pq.hold = null;
+    const opt = chosen ? q.options.find((o) => o.uci === chosen) : null;
+    if (!opt) return null;
+    const right = chosen === uci;
+    // mit Tipp (eine Antwort gestrichen) zählt die Frage nicht
+    if (q.cut < 0) {
+      pq.r[0]++; if (right) pq.r[1]++;
+      SC.Profile.predictAnswer(P, 'reply', right);
+    }
+    pq.top = Math.max(pq.top, ply);
+    return { opts: q.options.map((o) => o.uci), real: uci, chosen, right, via: right ? '' : opt.src };
+  }
+
+  /** Antwort auf „Was antwortet der Gegner?“ (`uci`) oder Überspringen (null): Danach zieht der Computer. */
+  function answerReplyQuiz(uci) {
+    const q = replyQuiz();
+    if (!q || !q.resolve) return;
+    const done = q.resolve;
+    q.resolve = null; q.state = 'done';
+    // die Schaltfläche, die den Fokus hatte, gibt es gleich nicht mehr
+    if ($('panelCoach').contains(document.activeElement)) focusPanel('Coach');
+    done(uci || null);
+  }
+
+  /** Tipp während der Frage: streicht einmal eine falsche Antwort – die am wenigsten naheliegende zuerst. */
+  function hintReplyQuiz() {
+    const q = replyQuiz();
+    if (!q || q.cut >= 0) return;
+    const rank = { natural: 0, engine: 1, book: 2 };
+    let idx = -1;
+    q.options.forEach((o, i) => { if (o.src !== 'real' && (idx < 0 || rank[o.src] < rank[q.options[idx].src])) idx = i; });
+    if (idx < 0) return;
+    q.cut = idx;
+    G.view = null; G.preview = null;
+    selectTab('Coach');
+    render();
+    const san = C.sanDe(G.pos.san(G.pos.moveFromUci(q.options[idx].uci)));
+    $('announce').textContent = t(`Tipp: ${san} ist es nicht.`, `Hint: It is not ${san}.`);
+  }
+
+  /** Karte mit der Frage „Was antwortet der Gegner?“ – die Züge stehen in der Schreibweise der eingestellten Sprache. */
+  function replyQuizCard(q) {
+    const opp = sideWord(G.userSide ^ 1);
+    const mine = G.sans[q.ply - 1] ? Coach.moveLabel(q.ply - 1, G.sans[q.ply - 1]) : '';
+    const group = h('div', { class: 'quiz-opts', role: 'group', 'aria-labelledby': 'quizTitle' });
+    q.options.forEach((o, i) => {
+      const m = G.pos.moveFromUci(o.uci), san = m ? C.sanDe(G.pos.san(m)) : o.uci;
+      group.appendChild(h('button', {
+        type: 'button', class: 'quiz-opt quiz-move', 'data-opt': String(i), 'data-uci': o.uci, 'data-fk': 'quiz' + i, disabled: i === q.cut, text: san,
+        'aria-label': i === q.cut ? t(`${san} – gestrichen`, `${san} – ruled out`) : null, onclick: () => answerReplyQuiz(o.uci),
+      }));
+    });
+    return h('section', { class: 'card proposal quiz', id: 'quizCard', 'data-kind': 'reply', 'data-state': q.state },
+      h('div', { class: 'kicker kicker-coach', text: t('Vorausdenken', 'Thinking ahead') }),
+      h('h2', { class: 'h2', id: 'quizTitle', text: t(`Was antwortet ${opp}?`, `What will ${opp} reply?`) }),
+      h('p', { class: 'ask', text: t(`Du hast ${mine} gespielt. Überlege zuerst selbst – dann tippe auf den Zug, den du erwartest.`, `You played ${mine}. Think for yourself first – then tap the move you expect.`) }),
+      group,
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn btn-small btn-quiet', 'data-act': 'quiz-skip', 'data-fk': 'quizSkip', text: t('Überspringen', 'Skip'), onclick: () => answerReplyQuiz(null) })),
+      h('p', { class: 'help', text: q.cut >= 0
+        ? t('Mit Tipp zählt die Frage nicht für deine Wertung.', 'With a hint the question does not count toward your score.')
+        : t(`Der Zug von ${opp} steht schon fest. Du siehst ihn, sobald du geantwortet hast.`, `${opp}'s move is already decided. You will see it as soon as you have answered.`) }));
+  }
+
+  /** Dein Zug in Kurzform, solange die Frage offen ist: Das Urteil mit Begründung folgt nach der Antwort. */
+  function feedbackHead(fb) {
+    return h('section', { class: 'card' },
+      h('div', { class: 'kicker', text: t('Dein Zug', 'Your move') }),
+      h('div', { class: 'move-head' }, h('span', { class: 'move-mid', text: fb.label }), badge(fb)));
+  }
+
+  /**
+   * Ergebnis der Frage „Was antwortet der Gegner?“ als Hinweis über der Erklärung des Zugs. Behauptet wird nur, was
+   * die Daten hergeben: Ein gewählter Buchzug ist ebenfalls Theorie (mit Namen der Variante), ein Kandidat des
+   * Rechenkerns war ebenfalls ein Kandidat – sonst bleibt der Satz neutral.
+   */
+  function predictNote(turn) {
+    const pr = turn.predict;
+    if (!pr || !Array.isArray(pr.opts)) return null;
+    let pos;
+    try { pos = C.replay(G.start, G.moves.slice(0, turn.ply - 1)); } catch (err) { return null; }
+    const san = (u) => { const m = pos.moveFromUci(u); return m ? C.sanDe(pos.san(m)) : ''; };
+    const real = san(pr.real), chosen = san(pr.chosen), opp = sideWord(G.userSide ^ 1);
+    if (!real || !chosen || pos.side === G.userSide) return null;
+    let text;
+    if (pr.chosen === pr.real) text = t(`Richtig gesehen: ${opp} spielt ${real}.`, `Well spotted: ${opp} plays ${real}.`);
+    else {
+      const entry = pr.via === 'book' && G.book ? G.book.find(pos, pr.chosen) : null;
+      const line = entry ? (entry.line || entry.name || '') : '';
+      if (entry) {
+        text = t(`Gespielt wurde ${real}. Dein Tipp ${chosen} ist ebenfalls Theorie${line ? ` (${line})` : ''} – diesmal hat sich der Computer für ${real} entschieden.`,
+          `The move played was ${real}. Your guess ${chosen} is theory as well${line ? ` (${line})` : ''} – this time the computer went for ${real}.`);
+      } else if (pr.via === 'engine') {
+        text = t(`Gespielt wurde ${real}. ${chosen} wäre auch denkbar gewesen – in der Berechnung des Coachs war der Zug ebenfalls unter den Kandidaten.`,
+          `The move played was ${real}. ${chosen} would also have been conceivable – in the calculation of the coach that move was among the candidates as well.`);
+      } else text = t(`Gespielt wurde ${real}, nicht ${chosen}.`, `The move played was ${real}, not ${chosen}.`);
+    }
+    const marks = pr.opts.map((u) => san(u) + (u === pr.real ? ' ✓' : u === pr.chosen ? t(' ✗ (dein Tipp)', ' ✗ (your guess)') : '')).join(' · ');
+    return h('div', { class: 'alert quiz-result ' + (pr.chosen === pr.real ? 'alert-good' : 'alert-info'), role: 'note', 'data-quiz-result': 'reply', 'data-right': pr.chosen === pr.real ? '1' : '0' },
+      h('div', null, h('p', { text }), h('p', { class: 'quiz-marks', text: t('Zur Wahl standen: ', 'The choices were: ') + marks })));
+  }
+
+  /**
+   * Entscheidet zu Beginn deines Zugs, ob nach dem Plan gefragt wird – beim Verlassen des Buchs und wenn der
+   * wichtigste Planschritt seine Art wechselt. Die Frage selbst erscheint, sobald die Analyse da ist (openPlanQuiz);
+   * bis dahin hält die Plan-Karte den Plan zurück.
+   */
+  function preparePlanQuiz(turn, ply) {
+    if (!quizAllowed()) return;
+    const plan = turn.plan, pq = pqOf(G);
+    if (turn.planQuiz || !plan || plan.source === 'book' || !plan.steps || !plan.steps.length) return;
+    const key = plan.steps[0].key;
+    if (!Predict.wantsPlan({ mode: S.predict, ply, key, seen: pq.keys, lastPly: pq.planPly, justAsked: !!turn.predict })) return;
+    const ch = Coach.planChoices(G.pos, G.userSide, ply);
+    const built = ch.top && ch.top.key === key ? Predict.planOptions({ top: ch.top, pool: ch.pool, rng: Math.random }) : null;
+    if (!built) return;
+    const why = pq.keys.length ? 'change' : G.book && ply < 30 ? 'exit' : 'first';
+    G.quiz = { kind: 'plan', state: 'wait', ply, key, opts: built.options, why, fresh: false };
+  }
+
+  /** Beschriftung einer Planart in der Stellung, in der gefragt wurde (allgemein gehalten, ohne Felder). */
+  function planLabels(ply) {
+    const ch = Coach.planChoices(G.pos, G.userSide, ply);
+    return { ch, label: (key) => (ch.top && ch.top.key === key ? ch.top.label : (ch.pool.find((x) => x.key === key) || {}).label) || Coach.planLabel(key) || key };
+  }
+
+  /** Die Analyse ist da: Jetzt wird die vorbereitete Planfrage gestellt. */
+  function openPlanQuiz(ply) {
+    const q = planQuiz();
+    if (!q || q.state !== 'wait' || q.ply !== ply) return;
+    q.state = 'ask'; q.fresh = true;
+    // wie bei jeder neuen Nachricht des Coachs: Die Frage soll nicht in einem verdeckten Reiter warten
+    if (activeTab !== 'Coach' && G.view === null && !G.preview) selectTab('Coach');
+    const { label } = planLabels(ply);
+    $('announce').textContent = t(`Frage: Welcher Plan passt jetzt? Zur Wahl stehen: ${q.opts.map(label).join('; ')}.`, `Question: Which plan fits now? The choices are: ${q.opts.map(label).join('; ')}.`);
+  }
+
+  /**
+   * Schließt die Planfrage: mit einer Antwort (Schlüssel der Planart), übersprungen ('') oder still (null), weil
+   * weitergespielt oder ein Tipp verlangt wurde. Gezählt wird nur eine Antwort; nach derselben Planart wird in dieser
+   * Partie nicht noch einmal gefragt.
+   */
+  function closePlanQuiz(chosen) {
+    const q = planQuiz();
+    if (!q) return;
+    const pq = pqOf(G), turn = G.turns[q.ply];
+    G.quiz = null;
+    if (q.state !== 'ask') return; // noch gar nicht gestellt
+    if (!pq.keys.includes(q.key) && pq.keys.length < 40) pq.keys.push(q.key);
+    pq.planPly = q.ply;
+    if (!chosen || !q.opts.includes(chosen) || !turn) return;
+    const right = chosen === q.key;
+    pq.p[0]++; if (right) pq.p[1]++;
+    SC.Profile.predictAnswer(P, 'plan', right);
+    turn.planQuiz = { opts: q.opts.slice(), right: q.key, chosen };
+    $('announce').textContent = right ? t('Richtig.', 'Correct.') : t(`Nicht ganz. Hier passt: ${planLabels(q.ply).label(q.key)}.`, `Not quite. What fits here: ${planLabels(q.ply).label(q.key)}.`);
+  }
+
+  /** Antwort oder Überspringen über die Schaltflächen der Karte: danach erscheint die Plan-Karte wie gewohnt. */
+  function answerPlanQuiz(key) {
+    if (!planQuiz()) return;
+    const inside = $('panelCoach').contains(document.activeElement);
+    closePlanQuiz(key);
+    render();
+    if (inside) focusPanel('Coach');
+    save();
+  }
+
+  /** Karte mit der Frage „Welcher Plan passt jetzt?“: der Plan des Coachs und zwei, die hier nicht passen. */
+  function planQuizCard(q) {
+    const { label } = planLabels(q.ply);
+    const lead = q.why === 'exit' ? t('Ihr habt das Buch verlassen – ab hier gibt es keinen Buchzug mehr.', 'You have both left the book – from here on there is no book move anymore.')
+      : q.why === 'change' ? t('Die Stellung hat ihren Charakter verändert.', 'The character of the position has changed.')
+        : t('Schau dir die Stellung in Ruhe an.', 'Take a calm look at the position.');
+    const group = h('div', { class: 'quiz-opts', role: 'group', 'aria-labelledby': 'quizTitle' });
+    q.opts.forEach((key, i) => {
+      group.appendChild(h('button', { type: 'button', class: 'quiz-opt quiz-plan', 'data-opt': String(i), 'data-key': key, 'data-fk': 'quiz' + i, text: label(key), onclick: () => answerPlanQuiz(key) }));
+    });
+    return h('section', { class: 'card proposal quiz', id: 'quizCard', 'data-kind': 'plan', 'data-state': q.state, 'data-why': q.why },
+      h('div', { class: 'kicker kicker-coach', text: t('Vorausdenken', 'Thinking ahead') }),
+      h('h2', { class: 'h2', id: 'quizTitle', text: t('Welcher Plan passt jetzt?', 'Which plan fits now?') }),
+      h('p', { class: 'ask', text: lead + ' ' + t('Was ist jetzt dein wichtigstes Ziel?', 'What is your most important goal now?') }),
+      group,
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn btn-small btn-quiet', 'data-act': 'quiz-skip', 'data-fk': 'quizSkip', text: t('Überspringen', 'Skip'), onclick: () => answerPlanQuiz('') })),
+      h('p', { class: 'help', text: t('Du kannst auch einfach weiterspielen – dann entfällt die Frage.', 'You can also simply play on – then the question is dropped.') }));
+  }
+
+  /**
+   * Ergebnis der Planfrage über der Plan-Karte: der Plan des Coachs mit der Begründung aus dem Stellungsbild und –
+   * nach einer falschen Antwort – die Voraussetzung, die dem gewählten Plan hier fehlt.
+   */
+  function planQuizNote(turn) {
+    const r = turn.planQuiz;
+    if (!r || turn.ply !== G.moves.length || G.pos.side !== G.userSide) return null;
+    const { ch, label } = planLabels(turn.ply);
+    if (!ch.top || ch.top.key !== r.right) return null;
+    const right = r.chosen === r.right;
+    const miss = right ? null : ch.pool.find((x) => x.key === r.chosen);
+    return h('div', { class: 'alert quiz-result ' + (right ? 'alert-good' : 'alert-info'), role: 'note', 'data-quiz-result': 'plan', 'data-right': right ? '1' : '0' },
+      h('div', null,
+        h('p', { text: right ? t(`Richtig gesehen: „${label(r.right)}“.`, `Well spotted: “${label(r.right)}”.`) : t(`Hier passt ein anderer Plan: „${label(r.right)}“.`, `A different plan fits here: “${label(r.right)}”.`) }),
+        h('p', { text: ch.top.reason || ch.top.text }),
+        miss ? h('p', { text: t(`Dein Tipp „${miss.label}“ passt hier nicht: ${miss.why}`, `Your guess “${miss.label}” does not fit here: ${miss.why}`) }) : null));
+  }
+
+  /** Stellt „Vorausdenken“ um; wird es abgeschaltet, löst sich eine offene Frage auf (der Computer zieht einfach). */
+  function setPredict(mode) {
+    mode = Predict.mode(mode);
+    if (mode === S.predict) return;
+    S.predict = mode;
+    if (mode !== 'off' || !G || !G.quiz) return;
+    if (replyQuiz()) answerReplyQuiz(null);
+    else { G.quiz = null; render(); }
+  }
+
+  /**
+   * Rollt einen Reiter ohne Gleiten an eine Stelle. Eine Frage muss sofort an ihrem Platz stehen: Eine gleitende
+   * Bewegung bliebe auf halbem Weg stecken, wenn mittendrin neu gezeichnet wird (etwa weil das Urteil über den Zug eintrifft).
+   */
+  function jumpScroll(panel, top) {
+    const was = panel.style.scrollBehavior;
+    panel.style.scrollBehavior = 'auto';
+    panel.scrollTop = top;
+    panel.style.scrollBehavior = was;
+  }
+
+  /** Merkt, welche Antwort einer offenen Frage den Fokus hat, damit er ein Neuzeichnen des Coach-Reiters übersteht. */
+  function focusKey(panel) {
+    const a = document.activeElement;
+    return a && panel.contains(a) ? a.getAttribute('data-fk') : null;
+  }
+  function refocus(panel, key) {
+    const el = key ? panel.querySelector(`[data-fk="${key}"]`) : null;
+    if (el && !el.disabled) el.focus({ preventScroll: true });
+  }
+
   /**
    * Legt die beendete Partie im Lernstand ab (wiederholbar: gleiche Partie wird aktualisiert).
    * Liefert die Stufen des Lernpfads, die dadurch gerade geschafft wurden (Kennungen, meist keine).
@@ -647,6 +999,8 @@
   function finish(result) {
     G.result = result;
     G.status = 'over';
+    if (G.quiz) G.quiz = null;
+    if (G.pq) G.pq.hold = null;
     oppEngine.cancel();
     if (result.winner >= 0 && G.pos.inCheck() && !G.pos.legal().length) G.evals[G.moves.length] = result.winner === C.WHITE ? 30000 : -30000;
     const fresh = recordGame(G);
@@ -674,6 +1028,12 @@
     for (const k of Object.keys(G.fb)) if (+k >= keep) delete G.fb[k];
     for (const k of Object.keys(G.evals)) if (+k > keep) delete G.evals[k];
     for (const k of Object.keys(G.anP)) if (+k > keep) { delete G.anP[k]; delete G.an[k]; }
+    // Vorausdenken: Eine offene Frage gehört zum zurückgenommenen Zug und verschwindet mit ihm
+    if (G.quiz) G.quiz = null;
+    if (G.pq) {
+      if (G.pq.hold && G.pq.hold.ply >= keep) G.pq.hold = null;
+      if (G.pq.last >= keep) G.pq.last = G.pq.prev;
+    }
     G.result = null; G.view = null; G.preview = null;
     beginUserTurn();
     save();
@@ -791,7 +1151,7 @@
           arrows.push(Object.assign(uciSquares(prop.uci), { kind: 'own' }));
           const vd = prop.verdict;
           if (vd && vd.alt) arrows.push(Object.assign(uciSquares(vd.alt.uci), { kind: vd.kind === 'ok' ? 'alt' : 'plan' }));
-        } else if (plan && plan.candidates.length) {
+        } else if (plan && plan.candidates.length && !planQuiz()) {
           if (revealed() && (S.arrows || G.hint >= 2 || G.selCand)) {
             const sel = plan.candidates.find((c) => c.uci === G.selCand) || plan.candidates[0];
             arrows.push(Object.assign(uciSquares(sel.uci), { kind: 'plan' }));
@@ -830,7 +1190,10 @@
       el.appendChild(h('span', { class: 'player-name', text: isUser ? t('Du', 'You') : 'Computer' }));
       el.appendChild(h('span', { class: 'player-sub', text: isUser ? sideWord(side) : t(`Stufe ${G.level} · ${LEVELS[G.level].name}`, `Level ${G.level} · ${LEVELS[G.level].name}`) }));
       if (G.status !== 'over' && v.live) {
-        if (!isUser && G.status === 'cpu') el.appendChild(h('span', { class: 'player-turn thinking', text: t('überlegt', 'thinking') }));
+        if (!isUser && G.status === 'cpu') {
+          el.appendChild(replyQuiz() ? h('span', { class: 'player-turn', text: t('wartet auf deinen Tipp', 'waiting for your guess') })
+            : h('span', { class: 'player-turn thinking', text: t('überlegt', 'thinking') }));
+        }
         if (isUser && G.status === 'user') el.appendChild(h('span', { class: 'player-turn', text: t('am Zug', 'to move') }));
       }
       const caps = h('span', { class: 'player-caps' });
@@ -873,7 +1236,9 @@
     const over = G.status === 'over';
     const canUndo = G.moves.length > (G.userSide === C.WHITE ? 0 : 1);
     $('btnUndo').disabled = !canUndo || !!T;
-    $('btnHint').disabled = G.status !== 'user' || G.view !== null || !!G.preview;
+    const rq = replyQuiz();
+    // während der Frage „Was antwortet der Gegner?“ streicht der Tipp einmal eine falsche Antwort
+    $('btnHint').disabled = (rq ? rq.cut >= 0 : G.status !== 'user') || G.view !== null || !!G.preview;
     $('btnResign').disabled = over || !!T;
     const cur = G.preview ? G.preview.idx : (G.view === null ? G.moves.length : G.view);
     const max = G.preview ? G.preview.ucis.length : G.moves.length;
@@ -990,6 +1355,8 @@
         r.theory ? h('span', { class: 'tag', text: t('Theorie: ', 'Theory: ') + r.theory }) : null,
         !r.inBook && !r.theory && G.book && turn.ply < 30 ? h('span', { class: 'tag', text: t('nicht im Buch', 'not in the book') }) : null,
         r.idea && r.idea.short ? h('span', { class: 'tag', text: t('Plan: ', 'Plan: ') + r.idea.short }) : null));
+    const guessed = turn.predict ? predictNote(turn) : null;
+    if (guessed) card.appendChild(guessed);
     paragraphs(r.paragraphs).forEach((p) => card.appendChild(p));
     if (turn.switched) {
       const from = switchName(turn.switched, 'from'), to = switchName(turn.switched, 'to');
@@ -1039,6 +1406,13 @@
     const plan = turn.plan;
     const card = h('section', { class: 'card' }, h('div', { class: 'kicker kicker-coach', text: t('Dein Plan', 'Your plan') }));
     if (!plan) return card;
+    if (planQuiz()) {
+      // gleich kommt die Frage „Welcher Plan passt jetzt?“ – bis dahin verrät die Karte den Plan nicht
+      card.appendChild(h('p', { class: 'muted thinking', text: t('Der Coach rechnet die Stellung durch', 'The coach is calculating the position') }));
+      return card;
+    }
+    const answered = turn.planQuiz ? planQuizNote(turn) : null;
+    if (answered) card.appendChild(answered);
     if (plan.source !== 'pending' && (S.coach !== 'errors' || G.hint > 0)) card.appendChild(h('p', { text: plan.intro }));
     const show = revealed();
     if (plan.source === 'pending') {
@@ -1216,6 +1590,12 @@
       h('div', { class: 'kicker kicker-coach', text: t('Partie beendet', 'Game over') }),
       h('h2', { class: 'h2', text: title }), h('p', { text: text }));
     if (sum.moves) card.appendChild(statsBlock(sum));
+    const pq = G.pq, asked = pq ? pq.r[0] + pq.p[0] : 0;
+    if (asked) {
+      const right = pq.r[1] + pq.p[1];
+      card.appendChild(h('p', { id: 'predictScore', 'data-asked': String(asked), 'data-right': String(right),
+        text: t(`Vorausgedacht: ${right} von ${asked} ${asked === 1 ? 'Frage' : 'Fragen'} richtig.`, `Thinking ahead: ${right} of ${asked} ${asked === 1 ? 'question' : 'questions'} correct.`) }));
+    }
     if (sum.moments.length) {
       card.appendChild(h('div', { class: 'h3', text: t('Die Schlüsselmomente', 'The key moments') }));
       card.appendChild(h('ul', { class: 'branches' }, sum.moments.slice(0, 6).map((m) =>
@@ -1280,6 +1660,10 @@
   function renderCoach() {
     const panel = $('panelCoach');
     const keepScroll = panel.scrollTop;
+    const focused = focusKey(panel);
+    // eine offene Frage bleibt an ihrem Platz, auch wenn darüber Text dazukommt (das Urteil über den eigenen Zug trifft oft später ein)
+    const openQuiz = panel.hidden ? null : panel.querySelector('#quizCard');
+    const anchor = openQuiz ? openQuiz.getBoundingClientRect().top - panel.getBoundingClientRect().top : null;
     panel.textContent = '';
     const len = G.moves.length;
     if (G.puzzle && !(G.view !== null && !G.preview)) { panel.appendChild(puzzleCard()); return; }
@@ -1326,6 +1710,15 @@
 
     if (len <= 1) panel.appendChild(introCard());
     if (G.status === 'cpu') {
+      const rq = replyQuiz();
+      if (rq) {
+        // die Frage steht oben; das Urteil über den eigenen Zug wartet, bis geantwortet ist (es verriete oft die Antwort)
+        panel.appendChild(replyQuizCard(rq));
+        if (G.fb[len - 1]) panel.appendChild(feedbackHead(G.fb[len - 1]));
+        if (rq.fresh && !panel.hidden) { rq.fresh = false; jumpScroll(panel, 0); } else panel.scrollTop = Math.min(keepScroll, panel.scrollHeight);
+        refocus(panel, focused);
+        return;
+      }
       if (G.fb[len - 1]) panel.appendChild(feedbackCard(G.fb[len - 1], true));
       panel.appendChild(h('section', { class: 'card' },
         h('div', { class: 'kicker', text: t('Antwort von ', 'Reply by ') + sideWord(G.userSide ^ 1) }),
@@ -1336,22 +1729,37 @@
     if (!turn) return;
     if (G.fb[len - 2]) panel.appendChild(feedbackCard(G.fb[len - 2], true));
     if (turn.reply) panel.appendChild(replyCard(turn));
-    let propCard = null;
-    if (G.proposal) panel.appendChild(propCard = proposalCard(turn)); else panel.appendChild(planCard(turn));
+    let propCard = null, quizCard = null;
+    const pz = planQuiz();
+    if (G.proposal) panel.appendChild(propCard = proposalCard(turn));
+    else if (pz && pz.state === 'ask') panel.appendChild(quizCard = planQuizCard(pz));
+    else panel.appendChild(planCard(turn));
     panel.appendChild(statusCard(turn));
     panel.scrollTop = Math.min(keepScroll, panel.scrollHeight);
-    if (propCard && G.proposal.fresh) {
-      // das neue Urteil in den sichtbaren Bereich des Coach-Fensters holen (ohne die Seite zu verschieben)
-      G.proposal.fresh = false;
-      const pr = panel.getBoundingClientRect(), cr = propCard.getBoundingClientRect();
+    // das neue Urteil oder die neue Frage in den sichtbaren Bereich des Coach-Fensters holen (ohne die Seite zu verschieben)
+    const reveal = (card, jump) => {
+      const pr = panel.getBoundingClientRect(), cr = card.getBoundingClientRect();
       if (panel.scrollHeight > panel.clientHeight + 4) {
-        if (cr.bottom > pr.bottom) panel.scrollTop += Math.min(cr.bottom - pr.bottom + 8, cr.top - pr.top);
-        else if (cr.top < pr.top) panel.scrollTop -= pr.top - cr.top + 8;
+        let top = panel.scrollTop;
+        if (cr.bottom > pr.bottom) top += Math.min(cr.bottom - pr.bottom + 8, cr.top - pr.top);
+        else if (cr.top < pr.top) top -= pr.top - cr.top + 8;
+        if (jump) jumpScroll(panel, top); else panel.scrollTop = top;
       }
+    };
+    if (propCard && G.proposal.fresh) {
+      G.proposal.fresh = false;
+      reveal(propCard);
+    } else if (quizCard && pz.fresh && !panel.hidden) {
+      pz.fresh = false;
+      reveal(quizCard, true);
+    } else if (quizCard && anchor !== null && !panel.hidden) {
+      jumpScroll(panel, panel.scrollTop + quizCard.getBoundingClientRect().top - panel.getBoundingClientRect().top - anchor);
     }
+    if (quizCard) refocus(panel, focused);
   }
 
   function hint() {
+    if (G && replyQuiz()) { hintReplyQuiz(); return; }
     if (!G || G.status !== 'user') return;
     if (G.puzzle) { G.puzzle.hinted = true; G.view = null; G.preview = null; selectTab('Coach'); render(); return; }
     if (G.drill) {
@@ -1363,6 +1771,7 @@
     }
     const turn = currentTurn();
     if (turn && turn.plan && turn.plan.source === 'pending') { selectTab('Coach'); return; }
+    closePlanQuiz(null); // der Tipp zeigt den Plan: Die Frage danach entfällt (und zählt nicht)
     G.proposal = null;
     G.hint = S.coach === 'full' ? 2 : Math.min(2, G.hint + 1);
     if (G.hint >= 2 && turn && turn.plan && turn.plan.candidates.length && !G.selCand) G.selCand = turn.plan.candidates[0].uci;
@@ -1503,6 +1912,8 @@
     if (!T) {
       oppEngine.cancel();
       G.gen++;
+      // eine offene Frage des Vorausdenkens wartet nicht im Hintergrund: Nach der Übung wird sie neu gestellt
+      if (G.quiz) G.quiz = null;
       T = { stash: G, stashFlipped: board.flipped };
     }
     for (const k of Object.keys(T)) if (k !== 'stash' && k !== 'stashFlipped') delete T[k];
@@ -2153,6 +2564,25 @@
           h('td', { text: o.acc === null ? '–' : pct(o.acc) }), h('td', { text: o.book === null ? '–' : t('Ø ', 'avg. ') + o.book }))))));
       prog.appendChild(h('p', { class: 'help', text: t('Buchzüge: wie viele Züge du im Schnitt in der Theorie geblieben bist.', 'Book moves: how many moves you stayed in theory on average.') }));
     }
+    const pst = SC.Profile.predictStats(P);
+    if (pst.n) {
+      // Vorausdenken: beantwortete Fragen und – sobald genug zusammengekommen ist – der Verlauf der Trefferquote
+      const parts = [];
+      if (pst.reply.n) parts.push(t(`Antwort des Gegners ${pst.reply.ok} von ${pst.reply.n}`, `reply of your opponent ${pst.reply.ok} of ${pst.reply.n}`));
+      if (pst.plan.n) parts.push(t(`Plan ${pst.plan.ok} von ${pst.plan.n}`, `plan ${pst.plan.ok} of ${pst.plan.n}`));
+      prog.appendChild(h('div', { class: 'h3', text: t('Vorausdenken', 'Thinking ahead') }));
+      prog.appendChild(h('p', { id: 'predictStats', 'data-n': String(pst.n), 'data-ok': String(pst.ok),
+        text: t(`Vorausgedacht: ${pst.ok} von ${pst.n} ${pst.n === 1 ? 'Frage' : 'Fragen'} richtig`, `Thinking ahead: ${pst.ok} of ${pst.n} ${pst.n === 1 ? 'question' : 'questions'} correct`)
+          + (parts.length > 1 ? ` (${parts.join(', ')})` : '') + '.' }));
+      if (pst.series.length >= 3) {
+        const first = pst.series[0], last = pst.series[pst.series.length - 1];
+        const sp = sparkline(pst.series, 'spark-acc');
+        pst.series.forEach((v, i) => sp.svg.appendChild(sparkDot(sp.x(i), sp.y(v), 'spark-pt')));
+        prog.appendChild(h('div', { class: 'spark-row', id: 'predictSpark', role: 'img', 'aria-label': t(`Trefferquote je sechs Fragen: von ${first} auf ${last} Prozent.`, `Hit rate per six questions: from ${first} to ${last} percent.`) },
+          h('span', { class: 'spark-val', text: pct(first) }), sp.svg, h('span', { class: 'spark-val', text: pct(last) })));
+        prog.appendChild(h('p', { class: 'help', text: t('Jeder Punkt fasst sechs Fragen zusammen; die gestrichelte Linie steht für die Hälfte richtig.', 'Each dot sums up six questions; the dashed line stands for half of them correct.') }));
+      }
+    }
     panel.appendChild(prog);
     panel.scrollTop = keepScroll;
   }
@@ -2202,6 +2632,8 @@
       $('tab' + n).tabIndex = on ? 0 : -1;
       $('panel' + n).hidden = !on;
     }
+    // eine Frage, die in einem anderen Reiter eingetroffen ist, jetzt in den sichtbaren Bereich holen
+    if (name === 'Coach' && G && G.quiz && G.quiz.fresh) renderCoach();
   }
 
   function layout() {
@@ -2476,12 +2908,14 @@
   /** `keep`: eine schon begonnene Auswahl, wenn der Dialog nach einem Sprachwechsel neu aufgebaut wird. */
   function openSetup(_event, keep) {
     const d = $('dlgSetup');
-    const draft = keep || { side: S.side, openingId: S.openingId, level: S.level, coach: S.coach, loyalty: S.loyalty };
+    const draft = keep || { side: S.side, openingId: S.openingId, level: S.level, coach: S.coach, loyalty: S.loyalty, predict: S.predict };
+    if (!Predict.MODES.includes(draft.predict)) draft.predict = S.predict;
     const opList = h('div', { class: 'oplist', role: 'radiogroup', 'aria-label': t('Strategie', 'Strategy') });
     const preview = h('div', { class: 'preview-box', 'aria-live': 'polite' });
     const levelVal = h('span', { class: 'range-val', text: String(draft.level) });
     const levelHelp = h('p', { class: 'help' });
     const coachHelp = h('p', { class: 'help' });
+    const predictHelp = h('p', { class: 'help', id: 'setupPredictHelp' });
 
     function drawPreview() {
       const o = openingById(draft.openingId);
@@ -2518,6 +2952,7 @@
       levelHelp.textContent = `${LEVELS[draft.level].name}: ${LEVELS[draft.level].desc}`;
     }
     function drawCoach() { coachHelp.textContent = COACH_MODES[draft.coach].desc; }
+    function drawPredict() { predictHelp.textContent = PREDICT[draft.predict].desc; }
 
     const left = h('div', null,
       h('fieldset', { class: 'field' }, h('legend', { text: t('Deine Farbe', 'Your color') }),
@@ -2541,7 +2976,12 @@
         h('p', { class: 'help', text: t('Bleibt der Computer in der Theorie, kommt deine gewählte Eröffnung immer aufs Brett; erst danach wählt er auch Nebenvarianten. Weicht er ab, übst du das eigenständige Reagieren.', 'If the computer stays in theory, your chosen opening always appears on the board; only after that does it also choose sidelines. If it deviates, you practice reacting on your own.') })),
       h('fieldset', { class: 'field' }, h('legend', { text: t('Coaching', 'Coaching') }),
         segmented('setupCoach', Object.keys(COACH_MODES).map((k) => [k, COACH_MODES[k].name]), draft.coach, (v) => { draft.coach = v; drawCoach(); }),
-        coachHelp));
+        coachHelp),
+      h('div', { class: 'field' },
+        h('label', { class: 'legend', for: 'setupPredict', text: t('Vorausdenken', 'Thinking ahead') }),
+        h('select', { class: 'select', id: 'setupPredict', value: draft.predict, 'aria-describedby': 'setupPredictHelp', onchange: (e) => { draft.predict = Predict.mode(e.target.value); drawPredict(); } },
+          Predict.MODES.map((k) => h('option', { value: k, selected: k === draft.predict, text: PREDICT[k].name }))),
+        predictHelp));
 
     const advice = h('div', { class: 'setup-advice' },
       h('button', {
@@ -2562,7 +3002,7 @@
       closeDialog(d);
       newGame();
     });
-    drawOpenings(); drawLevel(); drawCoach();
+    drawOpenings(); drawLevel(); drawCoach(); drawPredict();
     showDialog(d);
   }
 
@@ -2580,6 +3020,11 @@
         h('label', { class: 'legend', for: 'setCoach', text: t('Coaching', 'Coaching') }),
         h('select', { class: 'select', id: 'setCoach', value: S.coach, onchange: (e) => { setCoachMode(e.target.value); if (G) { G.hint = 0; G.proposal = null; } render(); save(); } },
           Object.keys(COACH_MODES).map((k) => h('option', { value: k, selected: k === S.coach, text: COACH_MODES[k].name + ' – ' + COACH_MODES[k].desc })))),
+      h('div', { class: 'field' },
+        h('label', { class: 'legend', for: 'setPredict', text: t('Vorausdenken', 'Thinking ahead') }),
+        h('select', { class: 'select', id: 'setPredict', value: S.predict, 'aria-describedby': 'setPredictHelp', onchange: (e) => { setPredict(e.target.value); $('setPredictHelp').textContent = PREDICT[S.predict].desc; save(); } },
+          Predict.MODES.map((k) => h('option', { value: k, selected: k === S.predict, text: PREDICT[k].name }))),
+        h('p', { class: 'help', id: 'setPredictHelp', text: PREDICT[S.predict].desc })),
       h('div', { class: 'field' },
         h('label', { class: 'check', for: 'setArrows' },
           h('input', { type: 'checkbox', id: 'setArrows', checked: S.arrows, onchange: (e) => { S.arrows = e.target.checked; render(); save(); } }),
@@ -2679,6 +3124,8 @@
           `“${COACH_MODES.propose.name}” mode (under New game or in the settings): You first make your own move as a proposal – dark arrow. The coach confirms it or shows an alternative in orange and gives the reason. The move is only played once you decide.`) }),
         h('li', { text: t('Nach der Eröffnung zeigt der Coach „Dein Plan in dieser Stellung“ und das „Stellungsbild“ (Stärken grün, Schwächen rot). Antippen markiert die gemeinten Felder auf dem Brett.',
           'After the opening the coach shows “Your plan in this position” and the “Position overview” (strengths green, weaknesses red). Tapping marks the squares in question on the board.') }),
+        h('li', { text: t('„Vorausdenken“ (unter Neue Partie oder in den Einstellungen): Der Coach fragt zuerst dich – „Was antwortet der Gegner?“, bevor der Computer zieht, und „Welcher Plan passt jetzt?“, wenn das Buch endet oder sich die Stellung wandelt. Du wählst eine von drei Antworten; danach folgt die gewohnte Erklärung. „Überspringen“ geht immer, und wer einfach weiterspielt, lässt die Planfrage fallen.',
+          '“Thinking ahead” (under New game or in the settings): The coach asks you first – “What will your opponent reply?” before the computer moves, and “Which plan fits now?” when the book ends or the position changes. You pick one of three answers; after that the usual explanation follows. You can always “Skip”, and if you simply play on, the plan question is dropped.') }),
         h('li', { text: t('Ein grüner Hinweis „Chance“ erscheint, wenn der letzte Zug des Computers etwas zulässt. Den Zug selbst nennt der Coach nur im Modus „Begleiten“ oder auf Wunsch.',
           `A green note “Chance” appears when the computer's last move allows something. The coach names the move itself only in “${COACH_MODES.full.name}” mode or on request.`) }),
         h('li', { text: t('Der Balken neben dem Brett zeigt, wer besser steht. Die Zahl nennt den Vorsprung in Bauerneinheiten.', 'The bar next to the board shows who is better. The number gives the advantage in pawn units.') }),
@@ -2726,10 +3173,11 @@
     if (!COACH_MODES[mode] || mode === S.coach) return;
     S.coach = mode; S.coachSince = Date.now();
   }
-  /** Übernimmt Farbe, Strategie, Stärke, Coaching und Eröffnungstreue für neue Partien. */
+  /** Übernimmt Farbe, Strategie, Stärke, Coaching, Eröffnungstreue und „Vorausdenken“ für neue Partien. */
   function applySetup(v) {
     setCoachMode(v.coach);
     S.side = v.side; S.openingId = v.openingId; S.level = v.level; S.loyalty = v.loyalty;
+    if (Predict.MODES.includes(v.predict)) S.predict = v.predict;
   }
   /**
    * Zustand des Einstiegsdialogs, solange er offen ist: { first: erster Start?, origin: 'setup' | '', draft: Auswahl aus
@@ -2853,15 +3301,16 @@
       h('div', { class: 'rec-value', text: value }),
       desc ? h('p', { class: 'help', text: desc }) : null,
       h('p', { class: 'rec-why', text: why(key) }));
-    const setup = { side: rec.side, openingId: rec.openingId, level: rec.level, coach: rec.coach, loyalty: rec.loyalty };
+    const setup = { side: rec.side, openingId: rec.openingId, level: rec.level, coach: rec.coach, loyalty: rec.loyalty, predict: Predict.mode(rec.predict) };
     dialogShell(d, 'welcomeTitle', t('Mein Vorschlag für dich', 'My suggestion for you'), [
       h('p', { class: 'prose', text: t('So würde ich anfangen. Jede Zeile nennt den Grund – und du kannst alles später unter „Neue Partie“ ändern.', 'This is how I would start. Each line gives the reason – and you can change everything later under “New game”.') }),
-      h('ul', { class: 'rec-list', id: 'welcomeRec', 'data-side': rec.side, 'data-opening': rec.openingId, 'data-level': String(rec.level), 'data-coach': rec.coach, 'data-loyalty': rec.loyalty },
+      h('ul', { class: 'rec-list', id: 'welcomeRec', 'data-side': rec.side, 'data-opening': rec.openingId, 'data-level': String(rec.level), 'data-coach': rec.coach, 'data-loyalty': rec.loyalty, 'data-predict': setup.predict },
         item('side', t('Deine Farbe', 'Your color'), sideWord(rec.side === 'b' ? C.BLACK : C.WHITE), ''),
         item('opening', t('Strategie', 'Strategy'), o.name, o.summary),
         item('level', t('Stärke des Computers', 'Strength of the computer'), t(`Stufe ${rec.level} – ${LEVELS[rec.level].name}`, `Level ${rec.level} – ${LEVELS[rec.level].name}`), LEVELS[rec.level].desc),
         item('coach', t('Coaching', 'Coaching'), COACH_MODES[rec.coach].name, COACH_MODES[rec.coach].desc),
-        item('loyalty', t('Eröffnungstreue des Computers', 'How closely the computer follows theory'), LOYALTY[rec.loyalty], '')),
+        item('loyalty', t('Eröffnungstreue des Computers', 'How closely the computer follows theory'), LOYALTY[rec.loyalty], ''),
+        item('predict', t('Vorausdenken', 'Thinking ahead'), PREDICT[setup.predict].name, PREDICT[setup.predict].desc)),
       pathIntro(rec.openingId),
       h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'btn btn-small', id: 'welcomeBack', text: t('Antworten ändern', 'Change answers'), onclick: () => { w.step = 'ask'; drawWelcome(); $('welcomeNext').focus(); } })),
@@ -2960,6 +3409,8 @@
     language: (lang) => { if (lang) setLanguage(lang); return I18n.lang; },
     state: () => Object.assign(snapshot(), {
       training: T ? { kind: T.kind, moves: G.moves.slice(), status: G.status, state: (G.puzzle || G.drill || {}).state || '' } : null,
+      /** die offene Frage des „Vorausdenkens“ (Art und Zustand) oder null */
+      quiz: G && G.quiz ? { kind: G.quiz.kind, state: G.quiz.state } : null,
     }),
   };
   const hot = window.claude && window.claude.hot;

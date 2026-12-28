@@ -333,8 +333,10 @@
    * Stellungsbild: die wichtigsten Merkmale beider Seiten und ein daraus abgeleiteter Plan für den Lernenden.
    * Liefert { items: [{ key, side, tone, title, text, squares, weight }], plan: { text, steps: [{ key, short, text, squares, match }] }, phase }.
    * Rein aus der Stellung berechnet – gleiche Stellung, gleicher Plan.
+   * Mit opts.all nennt plan.keys zusätzlich die Schlüssel ALLER Planschritte, die in der Stellung zutreffen
+   * (nicht nur der gezeigten) – Grundlage für planChoices.
    */
-  function insight(pos, userSide, ply) {
+  function insight(pos, userSide, ply, opts) {
     if (ply === undefined || ply === null) ply = defaultPly(pos);
     const b = pos.board, opp = userSide ^ 1, O = sideName(opp);
     const st = scan(pos), me = st[userSide], op = st[opp];
@@ -900,6 +902,7 @@
         `Bring the rook on ${C.sqName(idle)} into play – on an open, half-open, or central file.`), [idle], { type: 'rookFile', sq: idle });
     }
 
+    const everyKey = opts && opts.all ? steps.map((s) => s.key) : null;
     // Mitten in einem Schlagabtausch: Merkmale, die an einer hängenden Figur hängen, sind im nächsten Zug überholt.
     if (pending >= 100) {
       const gone = new Set(pendingList.map((h) => h.sq));
@@ -918,6 +921,7 @@
     else if (phase === 'endspiel') text = tx('Dein Plan: König aktivieren und die eigenen Bauern beisammenhalten.', 'Your plan: activate the king and keep your pawns together.');
     else text = tx('Die Stellung hat keine klaren Schwächen. Verbessere Zug um Zug die Figur, die am wenigsten leistet, und warte auf eine Lockerung beim Gegner.',
       'The position has no clear weaknesses. Move by move, improve the piece that is doing the least, and wait for your opponent to loosen up.');
+    if (everyKey) return { items, plan: { text, steps: chosen, keys: everyKey }, phase };
     return { items, plan: { text, steps: chosen }, phase };
   }
 
@@ -2056,6 +2060,116 @@
     }
   }
 
+  // ---------- Planfrage: „Welcher Plan passt jetzt?“ ----------
+
+  /** Allgemeine Beschreibung je Planart (Schlüssel der Planschritte aus insight) – ohne Felder, für Auswahlfragen. */
+  const PLAN_LABEL = {
+    opening: () => tx('Eröffnungsaufbau: Zentrum besetzen, Leichtfiguren entwickeln, rochieren', 'Opening setup: occupy the center, develop the minor pieces, castle'),
+    develop: () => tx('Die Entwicklung abschließen: die restlichen Leichtfiguren ins Spiel bringen', 'Complete development: bring the remaining minor pieces into play'),
+    castle: () => tx('Den König in Sicherheit bringen: rochieren', 'Get the king to safety: castle'),
+    shelter: () => tx('Das Zentrum geschlossen halten und Angriffsfiguren abtauschen', 'Keep the center closed and trade off attacking pieces'),
+    trade: () => tx('Vereinfachen: Figuren abtauschen, Bauern behalten', 'Simplify: trade pieces, keep the pawns'),
+    complicate: () => tx('Figuren auf dem Brett halten und Gegenspiel suchen', 'Keep the pieces on the board and look for counterplay'),
+    openPair: () => tx('Die Stellung für das Läuferpaar öffnen', 'Open the position for the bishop pair'),
+    target: () => tx('Druck auf einen schwachen Bauern aufbauen', 'Build up pressure on a weak pawn'),
+    push: () => tx('Den Freibauern vorrücken', 'Advance the passed pawn'),
+    kingLead: () => tx('Den König vor den eigenen Freibauern führen', 'Lead the king in front of your own passed pawn'),
+    kingFront: () => tx('Den König vor dem gegnerischen Freibauern halten', 'Keep the king in front of the enemy passed pawn'),
+    catch: () => tx('Den gegnerischen Freibauern mit dem König aufhalten', 'Stop the enemy passed pawn with the king'),
+    blockade: () => tx('Den gegnerischen Freibauern blockieren', 'Blockade the enemy passed pawn'),
+    rookBehind: () => tx('Einen Turm hinter den gegnerischen Freibauern stellen', 'Put a rook behind the enemy passed pawn'),
+    majority: () => tx('Die Bauernmehrheit vorrücken und einen Freibauern bilden', 'Advance the pawn majority and create a passed pawn'),
+    minority: () => tx('Minoritätsangriff: mit dem b-Bauern die gegnerische Bauernkette schwächen', 'Minority attack: weaken the enemy pawn chain with the b-pawn'),
+    file: () => tx('Einen Turm auf die offene Linie stellen', 'Put a rook on the open file'),
+    seventh: () => tx('Mit dem Turm in die gegnerische Stellung eindringen', 'Invade the enemy position with the rook'),
+    openCenter: () => tx('Das Zentrum öffnen, solange der gegnerische König in der Mitte steht', 'Open the center while the enemy king is still in the middle'),
+    kingAttack: () => tx('Den geschwächten Königsflügel angreifen', 'Attack the weakened kingside'),
+    lever: () => tx('Das gegnerische Bauernzentrum mit einem Hebel angreifen', 'Attack the enemy pawn center with a pawn break'),
+    outpost: () => tx('Einen Springer auf ein starkes Feld bringen', 'Bring a knight to a strong square'),
+    bishop: () => tx('Den eingesperrten Läufer befreien oder abtauschen', 'Free the hemmed-in bishop or trade it off'),
+    kingCenter: () => tx('Den König aktivieren und ins Zentrum führen', 'Activate the king and bring it to the center'),
+    opposition: () => tx('Mit dem König die Opposition nehmen', 'Take the opposition with the king'),
+    pawnLever: () => tx('Einen Bauernhebel vorbereiten und spielen', 'Prepare and play a pawn break'),
+    rook: () => tx('Den untätigen Turm ins Spiel bringen', 'Bring the idle rook into play'),
+  };
+  const PLAN_KEYS = Object.keys(PLAN_LABEL);
+  /** Beschreibung einer Planart in der eingestellten Sprache ('' bei unbekanntem Schlüssel). */
+  function planLabel(key) {
+    return typeof key === 'string' && Object.prototype.hasOwnProperty.call(PLAN_LABEL, key) ? PLAN_LABEL[key]() : '';
+  }
+  /**
+   * Welches Merkmal des Stellungsbilds begründet einen Planschritt? Reihenfolge = Vorrang;
+   * „:me“ / „:opp“ verlangt, dass das Merkmal die eigene bzw. die gegnerische Seite betrifft.
+   */
+  const PLAN_REASON = {
+    trade: ['material'], complicate: ['material'], openPair: ['bishopPair:me'], target: ['isolated:opp', 'backward:opp'],
+    push: ['passed:me'], kingLead: ['passed:me'], kingFront: ['passed:opp'], catch: ['passed:opp'], blockade: ['passed:opp'], rookBehind: ['passed:opp'],
+    majority: ['majority:me'], minority: ['karlsbad:me'], file: ['karlsbad:opp', 'openFile'], seventh: ['openFile:me'],
+    castle: ['kingMiddle'], shelter: ['kingMiddle'], openCenter: ['kingMiddleOpp'], kingAttack: ['kingShieldOpp'], lever: ['center:opp'],
+    outpost: ['hole'], develop: ['undeveloped'], bishop: ['badBishop'], kingCenter: ['kingActivity'], opposition: ['opposition'],
+  };
+  /** Planarten, die als falsche Antwort taugen – wahrscheinlichste Verwechslung zuerst. */
+  const PLAN_DECOYS = {
+    eroeffnung: ['castle', 'develop', 'openCenter', 'file', 'target', 'trade', 'openPair', 'complicate', 'push', 'kingCenter'],
+    mittelspiel: ['castle', 'develop', 'openCenter', 'file', 'target', 'trade', 'openPair', 'complicate', 'push', 'kingCenter'],
+    endspiel: ['push', 'target', 'file', 'trade', 'complicate', 'openPair', 'castle', 'develop', 'openCenter'],
+  };
+
+  /**
+   * Auswahl für die Frage „Welcher Plan passt jetzt?“ – rein aus der Stellung, wie insight.
+   * top:  der wichtigste Planschritt (derselbe wie buildPlan(...).steps[0]) als { key, label, short, text, squares, reason };
+   *       reason ist der Text des Stellungsmerkmals, das den Schritt begründet ('' wenn es keines gibt). Ohne Plan: null.
+   * pool: Planarten, die hier nachweislich NICHT passen, als { key, label, why } – why nennt die fehlende Voraussetzung.
+   *       Aufgenommen wird nur, was weder zu den zutreffenden Schritten gehört (keys) noch sich sonst begründen ließe.
+   */
+  function planChoices(pos, userSide, ply) {
+    if (ply === undefined || ply === null) ply = defaultPly(pos);
+    const ins = insight(pos, userSide, ply, { all: true });
+    const opp = userSide ^ 1, O = sideName(opp);
+    const first = ins.plan.steps[0] || null;
+    let top = null;
+    if (first) {
+      const sq = first.squares && first.squares.length ? first.squares[0] : -1;
+      let item = null;
+      for (const want of PLAN_REASON[first.key] || []) {
+        const [key, who] = want.split(':');
+        const fits = ins.items.filter((i) => i.key === key && (!who || i.side === (who === 'me' ? userSide : opp)));
+        item = fits.find((i) => sq >= 0 && i.squares.includes(sq)) || fits[0] || null;
+        if (item) break;
+      }
+      top = { key: first.key, label: planLabel(first.key) || cap1(first.short), short: first.short, text: first.text, squares: first.squares, reason: item ? item.text : '' };
+    }
+    const st = scan(pos), me = st[userSide], op = st[opp];
+    const diff = me.mat - op.mat;
+    // wie in insight: Was der Ziehende sofort schlagen kann, zählt für die Materialbilanz schon mit
+    const pendingList = hangingPieces(pos, pos.side ^ 1);
+    const pending = pendingList.length ? pendingList[0].gain : 0;
+    const settled = diff + (pos.side === userSide ? pending : -pending);
+    const pair = (o) => o.n[BISHOP] >= 2 && squareColor(o.sq[BISHOP][0]) !== squareColor(o.sq[BISHOP][1]);
+    const myPawns = pawnFeatures(pos, st, userSide), opPawns = pawnFeatures(pos, st, opp);
+    const absent = {
+      castle: () => (hasCastled(pos, userSide) ? tx('Dein König steht schon am Flügel, nicht mehr in der Mitte.', 'Your king is already on the wing, no longer in the middle.') : ''),
+      develop: () => (!undeveloped(pos, userSide).length ? tx('Deine Leichtfiguren sind schon alle entwickelt.', 'Your minor pieces are all developed already.') : ''),
+      openCenter: () => (hasCastled(pos, opp) ? tx(`Der ${colorAdj(opp, 'e')} König steht nicht mehr in der Mitte.`, `${O}'s king is no longer in the middle.`) : ''),
+      file: () => (!openFiles(pos).length ? tx('Es gibt noch keine offene Linie.', 'There is no open file yet.') : ''),
+      target: () => (!opPawns.some((p) => (p.isolated && !p.passed) || p.backward)
+        ? tx(`${O} hat keinen isolierten oder rückständigen Bauern.`, `${O} has no isolated or backward pawn.`) : ''),
+      trade: () => (diff <= 0 && settled <= 0 ? tx('Das lohnt sich mit Materialvorteil – den hast du hier nicht.', 'That pays off when you are ahead in material – here you are not.') : ''),
+      complicate: () => (diff >= 0 && settled >= 0 ? tx('Das ist der Plan bei Materialnachteil – den hast du hier nicht.', 'That is the plan when you are behind in material – here you are not.') : ''),
+      openPair: () => (!pair(me) ? tx('Du hast das Läuferpaar nicht.', 'You do not have the bishop pair.') : ''),
+      push: () => (!myPawns.some((p) => p.passed) ? tx('Du hast keinen Freibauern.', 'You do not have a passed pawn.') : ''),
+      kingCenter: () => (ins.phase !== 'endspiel' ? tx('Das ist ein Plan für das Endspiel – noch stehen zu viele Figuren auf dem Brett.',
+        'That is a plan for the endgame – there are still too many pieces on the board.') : ''),
+    };
+    const pool = [];
+    for (const key of PLAN_DECOYS[ins.phase] || PLAN_DECOYS.mittelspiel) {
+      if (ins.plan.keys.includes(key)) continue;
+      const why = absent[key]();
+      if (why) pool.push({ key, label: planLabel(key), why });
+    }
+    return { top, pool, keys: ins.plan.keys, phase: ins.phase };
+  }
+
   // ---------- Rückblick am Partieende ----------
 
   function summary(turns, userSide) {
@@ -2090,7 +2204,7 @@
     pieceName, sideName, moveLabel, lineText, mateIn, winPct, evalText, phaseOf, PHASE_LABEL,
     materialCount, hangingPieces, facts, phrases, reasonFor, describeReply, threatWarning,
     tips, buildPlan, judgeMove, verdict, summary, QUALITY, sansOfLine,
-    insight, chance, principleFor, planFit,
+    insight, chance, principleFor, planFit, planChoices, planLabel, PLAN_KEYS,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = SC.Coach;
 })(typeof self !== 'undefined' ? self : globalThis);
