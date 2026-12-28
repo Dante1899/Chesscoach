@@ -1,0 +1,2 @@
+Figurensatz "Chessnut" von Alexis Luengas (https://github.com/LexLuengas/chessnut-pieces), Apache License 2.0.
+Unveraenderte Dateien, bezogen ueber das Lichess-Projekt. Lizenztext: LICENSE.txt

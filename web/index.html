@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schachcoach</title>
+<meta name="claude:search" content="Schachcoach ist ein Schachspiel gegen den Computer mit Live-Coaching auf Deutsch. Links steht das Brett, rechts erklärt ein Coach jeden Zug des Computers, bewertet die eigenen Züge und zeigt den Plan der gewählten Eröffnung, zum Beispiel Italienisch, Spanisch, Sizilianisch oder Damengambit. Zweigeteiltes Fenster mit petrolfarbenem Brett, Schachtrainer, Eröffnungstrainer, Chess Coach.">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand" aria-label="Schachcoach">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="brand-name">Schachcoach</span>
+    </div>
+    <button class="strategy-chip" id="btnStrategy" type="button" title="Strategie ansehen">
+      <span class="chip-kicker" id="chipSide">Du spielst Weiß</span>
+      <span class="chip-name" id="chipName">Italienische Partie</span>
+    </button>
+    <div class="top-actions">
+      <button class="btn btn-primary" id="btnNew" type="button" aria-label="Neue Partie"><span class="long">Neue Partie</span><span class="short">Neu</span></button>
+      <button class="btn btn-icon" id="btnHelp" type="button" aria-label="Notation und Grundlagen" title="Notation und Grundlagen"></button>
+      <button class="btn btn-icon" id="btnSettings" type="button" aria-label="Einstellungen" title="Einstellungen"></button>
+    </div>
+  </header>
+
+  <main class="split" id="split">
+    <section class="pane pane-board" id="paneBoard" aria-label="Schachbrett">
+      <div class="col">
+        <div class="player" id="playerTop"></div>
+        <div class="board-row">
+          <div class="evalbar" id="evalbar" role="img" aria-label="Stellungsbewertung">
+            <div class="evalbar-fill" id="evalFill"></div>
+            <span class="evalbar-num" id="evalNum"></span>
+          </div>
+          <div class="board-wrap"><div class="board" id="board" role="group" aria-label="Schachbrett. Mit den Pfeiltasten Felder wählen, mit Enter ziehen."></div></div>
+        </div>
+        <div class="player" id="playerBottom"></div>
+        <div class="controls" id="controls">
+          <div class="controls-main">
+            <button class="btn" id="btnUndo" type="button" aria-label="Zug zurück"><span class="long">Zug zurück</span><span class="short">Zurück</span></button>
+            <button class="btn" id="btnHint" type="button">Tipp</button>
+            <button class="btn" id="btnFlip" type="button" aria-label="Brett drehen"><span class="long">Brett drehen</span><span class="short">Drehen</span></button>
+            <button class="btn" id="btnResign" type="button">Aufgeben</button>
+          </div>
+          <div class="controls-nav" id="navGroup" role="group" aria-label="Durch die Partie blättern">
+            <button class="btn btn-icon nav-edge" id="navFirst" type="button" aria-label="Zum Anfang"></button>
+            <button class="btn btn-icon" id="navPrev" type="button" aria-label="Einen Zug zurückblättern"></button>
+            <button class="btn btn-icon" id="navNext" type="button" aria-label="Einen Zug vorblättern"></button>
+            <button class="btn btn-icon nav-edge" id="navLast" type="button" aria-label="Zur aktuellen Stellung"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="Fensterteilung anpassen. Pfeil links und rechts verschieben die Grenze."></div>
+
+    <section class="pane pane-coach" id="paneCoach" aria-label="Coaching">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Bereiche">
+        <button class="tab" role="tab" id="tabCoach" aria-controls="panelCoach" aria-selected="true" type="button">Coach</button>
+        <button class="tab" role="tab" id="tabPlan" aria-controls="panelPlan" aria-selected="false" type="button" tabindex="-1">Strategie</button>
+        <button class="tab" role="tab" id="tabGame" aria-controls="panelGame" aria-selected="false" type="button" tabindex="-1">Partie</button>
+        <button class="tab" role="tab" id="tabTrain" aria-controls="panelTrain" aria-selected="false" type="button" tabindex="-1">Training</button>
+      </div>
+      <div class="strip" id="strip" hidden></div>
+      <div class="tabpanel" role="tabpanel" id="panelCoach" aria-labelledby="tabCoach" tabindex="0"></div>
+      <div class="tabpanel" role="tabpanel" id="panelPlan" aria-labelledby="tabPlan" tabindex="0" hidden></div>
+      <div class="tabpanel" role="tabpanel" id="panelGame" aria-labelledby="tabGame" tabindex="0" hidden></div>
+      <div class="tabpanel" role="tabpanel" id="panelTrain" aria-labelledby="tabTrain" tabindex="0" hidden></div>
+      <div class="sr-only" id="announce" aria-live="polite"></div>
+    </section>
+  </main>
+</div>
+
+<dialog class="dialog dialog-wide" id="dlgSetup" aria-labelledby="setupTitle"></dialog>
+<dialog class="dialog" id="dlgSettings" aria-labelledby="settingsTitle"></dialog>
+<dialog class="dialog" id="dlgHelp" aria-labelledby="helpTitle"></dialog>
+<dialog class="dialog" id="dlgConfirm" aria-labelledby="confirmTitle"></dialog>
+
+<script src="js/i18n.js"></script>
+<script src="js/chess.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/book.js"></script>
+<script src="js/openings-white.js"></script>
+<script src="js/openings-black-e4.js"></script>
+<script src="js/openings-black-d4.js"></script>
+<script src="js/openings-gambits.js"></script>
+<script src="js/book-en.js"></script>
+<script src="js/coach.js"></script>
+<script src="js/profile.js"></script>
+<script src="js/board.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

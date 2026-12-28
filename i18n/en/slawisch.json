@@ -1,0 +1,949 @@
+{
+ "id": "slawisch",
+ "name": "Slawische Verteidigung",
+ "youPlay": "Black",
+ "meta": {
+  "summary": {
+   "de": "Du stützt d5 mit c6 und bringst den Läufer c8 nach f5, bevor du mit e6 die Bauernkette schließt.",
+   "en": "You support d5 with c6 and bring the bishop from c8 to f5 before you close the pawn chain with e6."
+  },
+  "idea": {
+   "de": "Mit c6 stützt du d5, ohne den Läufer c8 einzusperren. Das ist der große Unterschied zum Abgelehnten Damengambit. Du schlägst im richtigen Moment auf c4, entwickelst den Läufer nach f5 und spielst erst dann e6. Danach folgen Lb4, Sbd7 und die kurze Rochade.",
+   "en": "With c6 you support d5 without shutting in the bishop on c8. That is the big difference from the Queen's Gambit Declined. You capture on c4 at the right moment, develop the bishop to f5 and only then play e6. After that come Bb4, Nbd7 and kingside castling."
+  },
+  "plans": [
+   {
+    "de": "Kampf um das Feld e4: Läufer f5, Springer f6 und der Läufer auf b4, der den Springer c3 bindet, halten Weiß von e4 ab.",
+    "en": "The fight for the e4 square: the bishop on f5, the knight on f6 and the bishop on b4, which ties down the knight on c3, keep White from playing e4."
+   },
+   {
+    "de": "Kommt Weiß doch zu e4, weicht der Läufer nach g6 oder h5 aus und du greifst das weiße Zentrum später mit c5 oder e5 an.",
+    "en": "If White gets e4 in anyway, the bishop retreats to g6 or h5 and you attack the white center later with c5 or e5."
+   },
+   {
+    "de": "Hat Weiß a4 gespielt, gehört dir das Feld b4. Dort steht ein Läufer oder Springer dauerhaft sicher.",
+    "en": "If White has played a4, the b4 square belongs to you. A bishop or knight is permanently safe there."
+   },
+   {
+    "de": "Im Halbslawischen Aufbau mit e6 schlägst du auf c4, gewinnst mit b5 Raum, stellst den Läufer nach b7 und befreist dich mit c5.",
+    "en": "In the Semi-Slav setup with e6 you capture on c4, gain space with b5, put the bishop on b7 and free yourself with c5."
+   }
+  ],
+  "watch": [
+   {
+    "de": "Spielt Weiß früh e3 und Sc3, ohne den Springer auf f3 zu haben, ist Lf5 ungenau: Nach cxd5 und Db3 hängen d5 und b7. Wähle dann lieber e6.",
+    "en": "If White plays e3 and Nc3 early without having the knight on f3, Bf5 is inaccurate: after cxd5 and Qb3, d5 and b7 are hanging. In that case choose e6 instead."
+   },
+   {
+    "de": "Halte den Bauern c4 nicht um jeden Preis fest. Meist gibst du ihn zurück und nutzt die Zeit für deine Entwicklung.",
+    "en": "Don't hold on to the c4 pawn at any price. Usually you give it back and use the time for your development."
+   },
+   {
+    "de": "Auf Sh4 muss dein Läufer f5 einen Rückzug haben. Mit Lg6 lässt du dich notfalls tauschen und bekommst dafür die halboffene h-Linie.",
+    "en": "Against Nh4 your bishop on f5 must have a retreat. With Bg6 you allow the trade if need be and get the half-open h-file in return."
+   }
+  ]
+ },
+ "items": [
+  {
+   "moves": "1. d4",
+   "by": "opponent",
+   "de": "Weiß besetzt das Zentrum mit dem Damenbauern und strebt ein ruhiges, strategisches Spiel an.",
+   "en": "White occupies the center with the queen's pawn and aims for a quiet, strategic game."
+  },
+  {
+   "moves": "1. d4 d5",
+   "by": "you",
+   "de": "Du nimmst dir deinen Anteil am Zentrum und verhinderst e4.",
+   "en": "You take your share of the center and prevent e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4",
+   "by": "opponent",
+   "de": "Weiß greift d5 von der Seite an. Du musst entscheiden, wie du den Bauern stützt.",
+   "en": "White attacks d5 from the side. You have to decide how to support the pawn."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6",
+   "by": "you",
+   "de": "Du stützt d5 mit dem c-Bauern. So bleibt die Diagonale des Läufers c8 offen, anders als nach e6.",
+   "en": "You support d5 with the c-pawn. That keeps the diagonal of the bishop on c8 open, unlike after e6."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3",
+   "by": "opponent",
+   "de": "Weiß entwickelt den Springer und kontrolliert e5.",
+   "en": "White develops the knight and controls e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6",
+   "by": "you",
+   "de": "Du entwickelst den Springer und kontrollierst e4.",
+   "en": "You develop the knight and control e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3",
+   "by": "opponent",
+   "de": "Weiß erhöht den Druck auf d5 und bereitet e4 vor. Der Bauer c4 ist dabei ungedeckt.",
+   "en": "White increases the pressure on d5 and prepares e4. In doing so the c4 pawn is left undefended."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4",
+   "by": "you",
+   "de": "Du schlägst den ungedeckten Bauern. Weiß muss Zeit aufwenden, um ihn zurückzubekommen, und du nutzt sie für Lf5.",
+   "en": "You capture the undefended pawn. White has to spend time to get it back, and you use that time for Bf5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4",
+   "by": "opponent",
+   "de": "Weiß verhindert b5, womit du den Bauern c4 festhalten könntest. Dafür wird das Feld b4 dauerhaft schwach.",
+   "en": "White prevents b5, with which you could hold on to the c4 pawn. The price is that the b4 square becomes permanently weak."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5",
+   "by": "you",
+   "de": "Der Läufer kommt heraus und verhindert e4. Das ist der Kern der Slawischen Verteidigung.",
+   "en": "The bishop comes out and prevents e4. That is the heart of the Slav Defense."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3",
+   "by": "opponent",
+   "de": "Weiß öffnet dem Läufer f1 den Weg, um c4 zurückzuholen.",
+   "en": "White opens the way for the bishop on f1 in order to win back c4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6",
+   "by": "you",
+   "de": "Du öffnest den Läufer f8. Der Läufer f5 steht bereits vor der Bauernkette.",
+   "en": "You open up the bishop on f8. The bishop on f5 is already outside the pawn chain."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4",
+   "by": "opponent",
+   "de": "Weiß hat den Bauern zurück und will mit De2 und e4 das Zentrum erobern.",
+   "en": "White has the pawn back and wants to conquer the center with Qe2 and e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4",
+   "by": "you",
+   "de": "Der Läufer besetzt das Feld, das a4 geschwächt hat, und bindet den Springer c3. Das erschwert e4.",
+   "en": "The bishop occupies the square that a4 weakened and ties down the knight on c3. That makes e4 harder."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O",
+   "by": "opponent",
+   "de": "Weiß rochiert und bereitet De2 und e4 vor.",
+   "en": "White castles and prepares Qe2 and e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7",
+   "by": "you",
+   "de": "Die letzte Leichtfigur kommt ins Spiel. Der Springer unterstützt c5 und e5.",
+   "en": "The last minor piece comes into play. The knight supports c5 and e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2",
+   "by": "opponent",
+   "de": "Die Dame unterstützt den Vorstoß e4, der mit Tempo deinen Läufer f5 angreifen würde.",
+   "en": "The queen supports the e4 push, which would attack your bishop on f5 with tempo."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6",
+   "by": "you",
+   "de": "Vorbeugung: Der Läufer geht aus der Schusslinie, damit e4 kein Tempo gewinnt.",
+   "en": "Prevention: the bishop steps out of the line of fire so that e4 doesn't gain a tempo."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4",
+   "by": "opponent",
+   "de": "Weiß hat das Zentrum besetzt. Der Bauer e4 ist tabu: Nach Lxc3 und Sxe4 hätte Weiß mit La3 starken Angriff, weil du nicht mehr rochieren kannst.",
+   "en": "White has occupied the center. The e4 pawn is taboo: after Bxc3 and Nxe4 White would have a strong attack with Ba3, because you can no longer castle."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O",
+   "by": "you",
+   "de": "König in Sicherheit, bevor sich das Zentrum öffnet.",
+   "en": "King to safety before the center opens."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3",
+   "by": "opponent",
+   "de": "Weiß deckt e4 zusätzlich und stellt sich deinem Läufer g6 gegenüber.",
+   "en": "White gives e4 extra protection and faces your bishop on g6."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3 Bh5",
+   "by": "you",
+   "de": "Der Läufer fesselt den Springer f3 an die Dame. Das erhöht den Druck auf d4.",
+   "en": "The bishop pins the knight on f3 to the queen. That increases the pressure on d4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3 Bh5 12. e5",
+   "by": "opponent",
+   "de": "Weiß gewinnt Raum und vertreibt deinen Springer.",
+   "en": "White gains space and drives your knight away."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3 Bh5 12. e5 Nd5",
+   "by": "you",
+   "de": "Der Springer besetzt das schöne Feld d5 vor dem Bauern.",
+   "en": "The knight occupies the fine square d5 in front of the pawn."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3 Bh5 12. e5 Nd5 13. Nxd5",
+   "by": "opponent",
+   "de": "Weiß tauscht den starken Springer ab.",
+   "en": "White trades off the strong knight."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3 Bh5 12. e5 Nd5 13. Nxd5 cxd5",
+   "by": "you",
+   "de": "Mit dem c-Bauern zurück. So ist die c-Linie für deine Türme offen und dein Zentrum fest.",
+   "en": "Recapture with the c-pawn. That way the c-file is open for your rooks and your center is firm."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3 Bh5 12. e5 Nd5 13. Nxd5 cxd5 14. Qe3",
+   "by": "opponent",
+   "de": "Die Dame verlässt die Fesselung und schaut zum Königsflügel. Weiß möchte Sg5 spielen.",
+   "en": "The queen steps out of the pin and looks toward the kingside. White would like to play Ng5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Qe2 Bg6 10. e4 O-O 11. Bd3 Bh5 12. e5 Nd5 13. Nxd5 cxd5 14. Qe3 Be7",
+   "by": "you",
+   "de": "Der Läufer kehrt zurück und nimmt g5 unter Kontrolle. Dein Spiel läuft über die c-Linie.",
+   "en": "The bishop returns and takes control of g5. Your play runs along the c-file."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4",
+   "by": "opponent",
+   "de": "Weiß jagt deinen Läufer, um das Läuferpaar zu bekommen.",
+   "en": "White chases your bishop in order to get the bishop pair."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4 Bg6",
+   "by": "you",
+   "de": "Der Läufer zieht sich zurück und lässt sich notfalls tauschen.",
+   "en": "The bishop retreats and allows the trade if need be."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4 Bg6 10. Nxg6",
+   "by": "opponent",
+   "de": "Weiß tauscht den Springer gegen deinen Läufer.",
+   "en": "White trades the knight for your bishop."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4 Bg6 10. Nxg6 hxg6",
+   "by": "you",
+   "de": "Zur Mitte hin schlagen. Deine Stellung bleibt fest und der Punkt h7 ist kein Thema mehr.",
+   "en": "Capture toward the center. Your position stays solid and the h7 point is no longer an issue."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4 Bg6 10. Nxg6 hxg6 11. Qc2",
+   "by": "opponent",
+   "de": "Die Dame unterstützt e4.",
+   "en": "The queen supports e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4 Bg6 10. Nxg6 hxg6 11. Qc2 O-O",
+   "by": "you",
+   "de": "König in Sicherheit.",
+   "en": "King to safety."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4 Bg6 10. Nxg6 hxg6 11. Qc2 O-O 12. Rd1",
+   "by": "opponent",
+   "de": "Der Turm stellt sich deiner Dame gegenüber.",
+   "en": "The rook lines up opposite your queen."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. e3 e6 7. Bxc4 Bb4 8. O-O Nbd7 9. Nh4 Bg6 10. Nxg6 hxg6 11. Qc2 O-O 12. Rd1 Qe7",
+   "by": "you",
+   "de": "Die Dame verlässt die d-Linie und verbindet die Türme. Als Nächstes kommt e5 oder c5.",
+   "en": "The queen leaves the d-file and connects the rooks. Next comes e5 or c5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5",
+   "by": "opponent",
+   "de": "Weiß will den Bauern c4 mit dem Springer zurückholen und danach mit f3 und e4 das Zentrum besetzen.",
+   "en": "White wants to win back the c4 pawn with the knight and then occupy the center with f3 and e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7",
+   "by": "you",
+   "de": "Du befragst sofort den starken Springer e5.",
+   "en": "You immediately challenge the strong knight on e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4",
+   "by": "opponent",
+   "de": "Weiß hat den Bauern zurück. Der Springer zielt auf d6 und e5.",
+   "en": "White has the pawn back. The knight aims at d6 and e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7",
+   "by": "you",
+   "de": "Die Dame bereitet den Befreiungszug e5 vor.",
+   "en": "The queen prepares the freeing move e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3",
+   "by": "opponent",
+   "de": "Weiß will die Läufer nach f4 und g2 entwickeln und deiner Dame auf der Diagonale gegenübertreten.",
+   "en": "White wants to develop the bishops to f4 and g2 and confront your queen on the diagonal."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5",
+   "by": "you",
+   "de": "Der Befreiungszug. Du öffnest das Zentrum, solange Weiß noch nicht rochiert hat.",
+   "en": "The freeing move. You open the center while White has not yet castled."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5 9. dxe5",
+   "by": "opponent",
+   "de": "Weiß schlägt.",
+   "en": "White captures."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5 9. dxe5 Nxe5",
+   "by": "you",
+   "de": "Der Springer schlägt zurück.",
+   "en": "The knight recaptures."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5 9. dxe5 Nxe5 10. Bf4",
+   "by": "opponent",
+   "de": "Weiß fesselt den Springer e5 an deine Dame.",
+   "en": "White pins the knight on e5 to your queen."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5 9. dxe5 Nxe5 10. Bf4 Nfd7",
+   "by": "you",
+   "de": "Der zweite Springer deckt den ersten.",
+   "en": "The second knight defends the first."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5 9. dxe5 Nxe5 10. Bf4 Nfd7 11. Bg2",
+   "by": "opponent",
+   "de": "Weiß entwickelt und will rochieren.",
+   "en": "White develops and wants to castle."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5 9. dxe5 Nxe5 10. Bf4 Nfd7 11. Bg2 f6",
+   "by": "you",
+   "de": "Der Bauer stützt den Springer e5 dauerhaft, damit deine Figuren wieder frei werden.",
+   "en": "The pawn supports the knight on e5 for good, so that your pieces become free again."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3",
+   "by": "opponent",
+   "de": "Weiß will den Bauern sofort mit dem Läufer zurückholen und verzichtet auf a4.",
+   "en": "White wants to win the pawn back with the bishop right away and does without a4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5",
+   "by": "you",
+   "de": "Du deckst den Bauern c4 und zwingst Weiß, etwas dafür zu tun.",
+   "en": "You defend the c4 pawn and make White work for it."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4",
+   "by": "opponent",
+   "de": "Weiß greift die Bauernkette sofort an.",
+   "en": "White attacks the pawn chain immediately."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4",
+   "by": "you",
+   "de": "Der Bauer zieht mit Tempo gegen den Springer c3 vorbei.",
+   "en": "The pawn pushes past with tempo against the knight on c3."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2",
+   "by": "opponent",
+   "de": "Der Springer weicht aus und greift b4 an.",
+   "en": "The knight sidesteps and attacks b4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2 e6",
+   "by": "you",
+   "de": "Deckt b4 mit dem Läufer f8 und öffnet den Königsflügel.",
+   "en": "Defends b4 with the bishop on f8 and opens up the kingside."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2 e6 8. Bxc4",
+   "by": "opponent",
+   "de": "Weiß hat den Bauern zurück, aber der Springer a2 steht abseits.",
+   "en": "White has the pawn back, but the knight on a2 is out of play."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2 e6 8. Bxc4 Bb7",
+   "by": "you",
+   "de": "Der Läufer nimmt die lange Diagonale. Später befreist du ihn mit c5.",
+   "en": "The bishop takes the long diagonal. Later you free it with c5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2 e6 8. Bxc4 Bb7 9. O-O",
+   "by": "opponent",
+   "de": "Weiß rochiert.",
+   "en": "White castles."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2 e6 8. Bxc4 Bb7 9. O-O Be7",
+   "by": "you",
+   "de": "Ruhige Entwicklung.",
+   "en": "Quiet development."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2 e6 8. Bxc4 Bb7 9. O-O Be7 10. Qe2",
+   "by": "opponent",
+   "de": "Weiß bereitet e4 und Td1 vor.",
+   "en": "White prepares e4 and Rd1."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e3 b5 6. a4 b4 7. Na2 e6 8. Bxc4 Bb7 9. O-O Be7 10. Qe2 O-O",
+   "by": "you",
+   "de": "Dein König steht sicher. Als Nächstes folgen Sbd7 und c5.",
+   "en": "Your king is safe. Next come Nbd7 and c5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4",
+   "by": "opponent",
+   "de": "Weiß nimmt sich das ganze Zentrum und opfert den Bauern c4 für Angriff. Du darfst den Bauern behalten, musst aber genau spielen.",
+   "en": "White grabs the whole center and sacrifices the c4 pawn for an attack. You may keep the pawn, but you have to play precisely."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5",
+   "by": "you",
+   "de": "Du deckst den Bauern c4.",
+   "en": "You defend the c4 pawn."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5",
+   "by": "opponent",
+   "de": "Weiß vertreibt deinen Springer.",
+   "en": "White drives your knight away."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5",
+   "by": "you",
+   "de": "Der Springer steht im Zentrum sehr gut.",
+   "en": "The knight is very well placed in the center."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4",
+   "by": "opponent",
+   "de": "Weiß greift deine Bauernkette an.",
+   "en": "White attacks your pawn chain."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6",
+   "by": "you",
+   "de": "Stützt den Springer d5 und öffnet den Läufer f8.",
+   "en": "Supports the knight on d5 and opens up the bishop on f8."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5",
+   "by": "opponent",
+   "de": "Weiß öffnet die a-Linie.",
+   "en": "White opens the a-file."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3",
+   "by": "you",
+   "de": "Erst den Springer tauschen, damit du auf b5 mit dem c-Bauern zurückschlagen kannst.",
+   "en": "Trade the knight first so that you can recapture on b5 with the c-pawn."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3",
+   "by": "opponent",
+   "de": "Weiß schlägt zurück.",
+   "en": "White recaptures."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3 cxb5",
+   "by": "you",
+   "de": "Du hast einen gesunden Mehrbauern am Damenflügel. Dafür ist dein Königsflügel noch nicht entwickelt.",
+   "en": "You have a healthy extra pawn on the queenside. On the other hand, your kingside is not yet developed."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3 cxb5 10. Ng5",
+   "by": "opponent",
+   "de": "Weiß geht zum Angriff über und droht Dh5 oder Df3 mit Druck auf f7.",
+   "en": "White goes over to the attack and threatens Qh5 or Qf3 with pressure on f7."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3 cxb5 10. Ng5 Bb7",
+   "by": "you",
+   "de": "Der Läufer deckt die lange Diagonale und nimmt Df3 die Wirkung.",
+   "en": "The bishop covers the long diagonal and takes the sting out of Qf3."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3 cxb5 10. Ng5 Bb7 11. Qh5",
+   "by": "opponent",
+   "de": "Dame und Springer greifen gemeinsam f7 an.",
+   "en": "Queen and knight attack f7 together."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3 cxb5 10. Ng5 Bb7 11. Qh5 g6",
+   "by": "you",
+   "de": "Vertreibt die Dame. Danach hält der König f7 allein.",
+   "en": "Drives the queen away. After that the king holds f7 on its own."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3 cxb5 10. Ng5 Bb7 11. Qh5 g6 12. Qg4",
+   "by": "opponent",
+   "de": "Die Dame bleibt am Königsflügel und schaut auf e6.",
+   "en": "The queen stays on the kingside and looks at e6."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. e4 b5 6. e5 Nd5 7. a4 e6 8. axb5 Nxc3 9. bxc3 cxb5 10. Ng5 Bb7 11. Qh5 g6 12. Qg4 Be7",
+   "by": "you",
+   "de": "Der Läufer befragt den Springer g5 und bereitet deine Entwicklung vor.",
+   "en": "The bishop challenges the knight on g5 and prepares your development."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6",
+   "by": "you",
+   "de": "Eine gute Alternative: Du stützt d5 doppelt und lässt den Läufer c8 vorerst zu Hause. Später kommt er über b7 ins Spiel.",
+   "en": "A good alternative: you support d5 twice and leave the bishop on c8 at home for now. Later it comes into play via b7."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. e3",
+   "by": "opponent",
+   "de": "Weiß deckt c4 und öffnet den Läufer f1.",
+   "en": "White defends c4 and opens up the bishop on f1."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. e3 Nbd7",
+   "by": "you",
+   "de": "Der Springer unterstützt später c5 oder e5 und hält sich flexibel.",
+   "en": "The knight later supports c5 or e5 and stays flexible."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3",
+   "by": "opponent",
+   "de": "Weiß deckt c4 solide, sperrt aber den eigenen Läufer c1 ein. Das gibt dir Zeit für deinen Läufer.",
+   "en": "White defends c4 solidly but shuts in its own bishop on c1. That gives you time for your bishop."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5",
+   "by": "you",
+   "de": "Der Läufer kommt heraus, bevor du e6 spielst. Genau das ist die Idee der Slawischen Verteidigung.",
+   "en": "The bishop comes out before you play e6. That is exactly the idea of the Slav Defense."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3",
+   "by": "opponent",
+   "de": "Weiß entwickelt und erhöht den Druck auf d5.",
+   "en": "White develops and increases the pressure on d5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6",
+   "by": "you",
+   "de": "Jetzt schließt du die Kette. Der Läufer steht bereits draußen.",
+   "en": "Now you close the chain. The bishop is already outside."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4",
+   "by": "opponent",
+   "de": "Weiß jagt deinen Läufer, um ihn gegen den Springer zu tauschen und das Läuferpaar zu bekommen.",
+   "en": "White chases your bishop in order to trade it for the knight and get the bishop pair."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4 Bg6",
+   "by": "you",
+   "de": "Der Läufer zieht sich zurück. Tauscht Weiß auf g6, bekommst du die halboffene h-Linie.",
+   "en": "The bishop retreats. If White exchanges on g6, you get the half-open h-file."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4 Bg6 7. Nxg6",
+   "by": "opponent",
+   "de": "Weiß nimmt sich das Läuferpaar.",
+   "en": "White takes the bishop pair."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4 Bg6 7. Nxg6 hxg6",
+   "by": "you",
+   "de": "Zur Mitte hin schlagen. Dein Turm h8 hat jetzt eine halboffene Linie.",
+   "en": "Capture toward the center. Your rook on h8 now has a half-open file."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4 Bg6 7. Nxg6 hxg6 8. Bd3",
+   "by": "opponent",
+   "de": "Weiß entwickelt den Läufer.",
+   "en": "White develops the bishop."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4 Bg6 7. Nxg6 hxg6 8. Bd3 Nbd7",
+   "by": "you",
+   "de": "Der Springer kommt ins Spiel und unterstützt e5 oder c5.",
+   "en": "The knight comes into play and supports e5 or c5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4 Bg6 7. Nxg6 hxg6 8. Bd3 Nbd7 9. O-O",
+   "by": "opponent",
+   "de": "Weiß rochiert kurz.",
+   "en": "White castles kingside."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Nh4 Bg6 7. Nxg6 hxg6 8. Bd3 Nbd7 9. O-O Bd6",
+   "by": "you",
+   "de": "Der Läufer steht aktiv und zielt auf h2. Deine Stellung ist sehr solide.",
+   "en": "The bishop is actively placed and aims at h2. Your position is very solid."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Bd3",
+   "by": "opponent",
+   "de": "Weiß bietet den Läufertausch an.",
+   "en": "White offers the bishop trade."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Bd3 Bxd3",
+   "by": "you",
+   "de": "Du tauschst. Dein Läufer hat seine Aufgabe erfüllt.",
+   "en": "You trade. Your bishop has done its job."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Bd3 Bxd3 7. Qxd3",
+   "by": "opponent",
+   "de": "Die Dame schlägt zurück.",
+   "en": "The queen recaptures."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Bd3 Bxd3 7. Qxd3 Nbd7",
+   "by": "you",
+   "de": "Entwicklung. Der Springer unterstützt später c5 oder e5.",
+   "en": "Development. The knight later supports c5 or e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. Nc3 e6 6. Bd3 Bxd3 7. Qxd3 Nbd7 8. O-O Be7",
+   "by": "you",
+   "de": "Bescheidene, sichere Entwicklung. Danach folgt die Rochade.",
+   "en": "Modest, safe development. Castling follows next."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5",
+   "by": "opponent",
+   "de": "Weiß tauscht und will sofort mit Db3 den Bauern b7 angreifen.",
+   "en": "White exchanges and wants to attack the b7 pawn with Qb3 at once."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5 cxd5",
+   "by": "you",
+   "de": "Mit dem c-Bauern zurückschlagen.",
+   "en": "Recapture with the c-pawn."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5 cxd5 6. Qb3",
+   "by": "opponent",
+   "de": "Die Dame greift b7 an, weil dein Läufer c8 gezogen hat.",
+   "en": "The queen attacks b7 because your bishop has left c8."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5 cxd5 6. Qb3 Qc7",
+   "by": "you",
+   "de": "Die Dame deckt b7 und nimmt die offene c-Linie.",
+   "en": "The queen defends b7 and takes the open c-file."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5 cxd5 6. Qb3 Qc7 7. Nc3",
+   "by": "opponent",
+   "de": "Weiß entwickelt mit Druck auf d5.",
+   "en": "White develops with pressure on d5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5 cxd5 6. Qb3 Qc7 7. Nc3 e6",
+   "by": "you",
+   "de": "Stützt d5 und öffnet den Läufer f8.",
+   "en": "Supports d5 and opens up the bishop on f8."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5 cxd5 6. Qb3 Qc7 7. Nc3 e6 8. Bd2",
+   "by": "opponent",
+   "de": "Weiß macht c1 für den Turm frei.",
+   "en": "White clears c1 for the rook."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. e3 Bf5 5. cxd5 cxd5 6. Qb3 Qc7 7. Nc3 e6 8. Bd2 Nc6",
+   "by": "you",
+   "de": "Entwicklung. Der Springer nimmt b4 unter Kontrolle.",
+   "en": "Development. The knight takes control of b4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3",
+   "by": "opponent",
+   "de": "Weiß entwickelt zuerst den Damenspringer und erhöht den Druck auf d5.",
+   "en": "White develops the queen's knight first and increases the pressure on d5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6",
+   "by": "you",
+   "de": "Entwickelt und deckt d5.",
+   "en": "Develops and defends d5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3",
+   "by": "opponent",
+   "de": "Weiß deckt c4 solide. Vorsicht: Hier wäre Lf5 ungenau, weil nach cxd5 und Db3 die Bauern d5 und b7 hängen.",
+   "en": "White defends c4 solidly. Careful: here Bf5 would be inaccurate, because after cxd5 and Qb3 the pawns on d5 and b7 are hanging."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6",
+   "by": "you",
+   "de": "Du stützt d5 doppelt. Der Läufer c8 bleibt vorerst zu Hause und kommt später über b7 ins Spiel.",
+   "en": "You support d5 twice. The bishop on c8 stays at home for now and comes into play later via b7."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3",
+   "by": "opponent",
+   "de": "Weiß entwickelt den Läufer. Das ist dein Signal: Jetzt kostet das Schlagen auf c4 den Läufer ein Tempo.",
+   "en": "White develops the bishop. That is your signal: now capturing on c4 costs the bishop a tempo."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4",
+   "by": "you",
+   "de": "Du schlägst, sobald der Läufer gezogen hat. Er muss nun ein zweites Mal ziehen.",
+   "en": "You capture as soon as the bishop has moved. It now has to move a second time."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4",
+   "by": "opponent",
+   "de": "Weiß holt den Bauern zurück.",
+   "en": "White wins the pawn back."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4 b5",
+   "by": "you",
+   "de": "Mit Tempo gegen den Läufer gewinnst du Raum am Damenflügel.",
+   "en": "With tempo against the bishop you gain space on the queenside."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4 b5 8. Bd3",
+   "by": "opponent",
+   "de": "Der Läufer geht auf seine beste Diagonale zurück. Weiß will e4 spielen.",
+   "en": "The bishop goes back to its best diagonal. White wants to play e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4 b5 8. Bd3 Bb7",
+   "by": "you",
+   "de": "Der Läufer kommt auf die lange Diagonale. Noch steht c6 im Weg, deshalb ist c5 dein nächstes Ziel.",
+   "en": "The bishop gets onto the long diagonal. For now c6 is still in the way, so c5 is your next goal."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4 b5 8. Bd3 Bb7 9. O-O",
+   "by": "opponent",
+   "de": "Weiß rochiert und bereitet e4 vor.",
+   "en": "White castles and prepares e4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4 b5 8. Bd3 Bb7 9. O-O a6",
+   "by": "you",
+   "de": "Deckt b5, damit c5 möglich wird, ohne dass der Bauer b5 hängt.",
+   "en": "Defends b5 so that c5 becomes possible without the b5 pawn hanging."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4 b5 8. Bd3 Bb7 9. O-O a6 10. e4",
+   "by": "opponent",
+   "de": "Weiß nimmt sich das Zentrum und droht e5 gegen deinen Springer.",
+   "en": "White takes the center and threatens e5 against your knight."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dxc4 7. Bxc4 b5 8. Bd3 Bb7 9. O-O a6 10. e4 c5",
+   "by": "you",
+   "de": "Der Befreiungsschlag: Du greifst d4 an und öffnest die Diagonale deines Läufers b7.",
+   "en": "The freeing blow: you attack d4 and open the diagonal of your bishop on b7."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Qc2",
+   "by": "opponent",
+   "de": "Weiß wartet mit dem Läufer f1, damit du auf c4 kein Tempo gewinnst.",
+   "en": "White holds back the bishop on f1 so that you don't gain a tempo on c4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Qc2 Bd6",
+   "by": "you",
+   "de": "Der Läufer nimmt eine aktive Diagonale und unterstützt später e5.",
+   "en": "The bishop takes an active diagonal and later supports e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Qc2 Bd6 7. Bd3",
+   "by": "opponent",
+   "de": "Weiß entwickelt den Läufer nun doch.",
+   "en": "White develops the bishop after all."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Qc2 Bd6 7. Bd3 O-O 8. O-O",
+   "by": "opponent",
+   "de": "Beide Seiten sind fast fertig entwickelt.",
+   "en": "Both sides have almost finished development."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Qc2 Bd6 7. Bd3 O-O 8. O-O dxc4",
+   "by": "you",
+   "de": "Jetzt schlagen, da der Läufer gezogen hat.",
+   "en": "Capture now, since the bishop has moved."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Qc2 Bd6 7. Bd3 O-O 8. O-O dxc4 9. Bxc4 b5",
+   "by": "you",
+   "de": "Mit Tempo gegen den Läufer gewinnst du Raum und machst b7 für deinen Läufer frei.",
+   "en": "With tempo against the bishop you gain space and clear b7 for your bishop."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. Nf3",
+   "by": "opponent",
+   "de": "Mit Sf3 ist die Hauptstellung der Slawischen Verteidigung erreicht.",
+   "en": "With Nf3 the main position of the Slav Defense is reached."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. Nf3 dxc4",
+   "by": "you",
+   "de": "Du schlägst jetzt auf c4 und zwingst Weiß, sich um den Bauern zu kümmern.",
+   "en": "You capture on c4 now and force White to deal with the pawn."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5",
+   "by": "opponent",
+   "de": "Weiß tauscht sofort. Die Bauernstruktur wird symmetrisch, es geht um die c-Linie und um schnelle Entwicklung.",
+   "en": "White exchanges immediately. The pawn structure becomes symmetrical; the game is about the c-file and rapid development."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5",
+   "by": "you",
+   "de": "Mit dem c-Bauern zurückschlagen. Das hält die Struktur symmetrisch und macht c6 für den Springer frei.",
+   "en": "Recapture with the c-pawn. That keeps the structure symmetrical and clears c6 for the knight."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3",
+   "by": "opponent",
+   "de": "Weiß entwickelt und greift d5 an.",
+   "en": "White develops and attacks d5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6",
+   "by": "you",
+   "de": "Deckt d5 und entwickelt.",
+   "en": "Defends d5 and develops."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3",
+   "by": "opponent",
+   "de": "Weiß entwickelt den zweiten Springer.",
+   "en": "White develops the second knight."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6",
+   "by": "you",
+   "de": "Der Springer steht auf c6 am besten, weil der c-Bauer schon getauscht ist.",
+   "en": "The knight is best placed on c6 because the c-pawn has already been exchanged."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4",
+   "by": "opponent",
+   "de": "Der Läufer kommt heraus, bevor e3 ihn einsperrt.",
+   "en": "The bishop comes out before e3 shuts it in."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5",
+   "by": "you",
+   "de": "Du machst es genauso: erst der Läufer, dann e6.",
+   "en": "You do exactly the same: first the bishop, then e6."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3",
+   "by": "opponent",
+   "de": "Weiß öffnet den Läufer f1.",
+   "en": "White opens up the bishop on f1."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6",
+   "by": "you",
+   "de": "Öffnet deinen Läufer f8. Alle Leichtfiguren finden gute Felder.",
+   "en": "Opens up your bishop on f8. All the minor pieces find good squares."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bd3",
+   "by": "opponent",
+   "de": "Weiß bietet den Tausch der weißfeldrigen Läufer an.",
+   "en": "White offers to trade the light-squared bishops."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bd3 Bxd3",
+   "by": "you",
+   "de": "Du tauschst. Die Stellung bleibt symmetrisch und ausgeglichen.",
+   "en": "You trade. The position stays symmetrical and equal."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bd3 Bxd3 9. Qxd3 Bd6",
+   "by": "you",
+   "de": "Du bietest auch den Tausch der zweiten Läufer an.",
+   "en": "You offer to trade the second pair of bishops as well."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bd3 Bxd3 9. Qxd3 Bd6 10. Bxd6",
+   "by": "opponent",
+   "de": "Weiß tauscht.",
+   "en": "White trades."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bd3 Bxd3 9. Qxd3 Bd6 10. Bxd6 Qxd6",
+   "by": "you",
+   "de": "Die Dame steht auf d6 gut und kontrolliert e5.",
+   "en": "The queen is well placed on d6 and controls e5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bd3 Bxd3 9. Qxd3 Bd6 10. Bxd6 Qxd6 11. O-O O-O",
+   "by": "you",
+   "de": "Die Stellung ist völlig ausgeglichen. Stelle die Türme auf die c-Linie.",
+   "en": "The position is completely equal. Put the rooks on the c-file."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5",
+   "by": "opponent",
+   "de": "Weiß fesselt den Springer c6 und droht, mit Se5 und Da4 den Druck zu erhöhen.",
+   "en": "White pins the knight on c6 and threatens to increase the pressure with Ne5 and Qa4."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5 Nd7",
+   "by": "you",
+   "de": "Der Springer bewacht e5, damit Weiß den Druck auf c6 nicht mit Se5 verstärken kann.",
+   "en": "The knight guards e5 so that White cannot step up the pressure on c6 with Ne5."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5 Nd7 9. Qa4",
+   "by": "opponent",
+   "de": "Dame und Läufer greifen gemeinsam c6 an.",
+   "en": "Queen and bishop attack c6 together."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5 Nd7 9. Qa4 Rc8",
+   "by": "you",
+   "de": "Der Turm deckt den Springer c6.",
+   "en": "The rook defends the knight on c6."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5 Nd7 9. Qa4 Rc8 10. O-O",
+   "by": "opponent",
+   "de": "Weiß rochiert und will einen Turm nach c1 bringen.",
+   "en": "White castles and wants to bring a rook to c1."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5 Nd7 9. Qa4 Rc8 10. O-O a6",
+   "by": "you",
+   "de": "Du befragst den Läufer b5: tauschen oder zurückziehen.",
+   "en": "You put the question to the bishop on b5: trade or retreat."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5 Nd7 9. Qa4 Rc8 10. O-O a6 11. Bxc6",
+   "by": "opponent",
+   "de": "Weiß tauscht den Läufer gegen den Springer.",
+   "en": "White trades the bishop for the knight."
+  },
+  {
+   "moves": "1. d4 d5 2. c4 c6 3. cxd5 cxd5 4. Nc3 Nf6 5. Nf3 Nc6 6. Bf4 Bf5 7. e3 e6 8. Bb5 Nd7 9. Qa4 Rc8 10. O-O a6 11. Bxc6 Rxc6",
+   "by": "you",
+   "de": "Mit dem Turm schlagen. So bleibt deine Bauernstruktur intakt und du hast das Läuferpaar.",
+   "en": "Capture with the rook. That keeps your pawn structure intact, and you have the bishop pair."
+  }
+ ]
+}
