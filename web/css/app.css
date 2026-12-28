@@ -641,3 +641,19 @@ button { font: inherit; color: inherit; }
   .quiz-plan { min-height: 44px; padding: 6px 10px; font-size: 14.5px; line-height: 1.3; }
   .quiz .actions { margin-top: 8px; }
 }
+
+/* Fallen-Training: Karte der Aufgabe im Reiter „Coach“, Hinweise auf Fallen in Partie und Strategie */
+.trap .h2 { margin: 0; }
+.trap .taglist { margin: 6px 0 10px; }
+.card p.trap-hint { padding: 8px 10px; border-radius: 8px; background: var(--coach-soft); font-size: 15.5px; }
+.trap-line { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.trap-line .mainline { margin-top: 4px; }
+.alert > div { min-width: 0; }
+.alert .linkbtn { display: inline-block; margin-top: 4px; font-size: 15px; text-align: left; }
+p.plan-traps { font-family: var(--font-ui); font-size: 15.5px; font-weight: 600; line-height: 1.45; margin: 12px 0 0; }
+#trapsCard p.help { margin: 0; }
+/* Telefon: Der Coach-Bereich unter dem Brett ist niedrig – Name und Aufgabe sollen ohne Rollen zu sehen sein */
+@media (max-width: 479px) {
+  .trap .h2 { font-size: 20px; }
+  .trap .taglist { margin: 4px 0 6px; gap: 4px; }
+}

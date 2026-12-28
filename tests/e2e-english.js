@@ -178,6 +178,63 @@ const clean = async (p, name) => { const g = await germanLines(p); check(name, g
   check('Gespeicherte Sprache geht vor der Gerätesprache', (await lang(p)) === 'de');
   await p.context().close();
 
+  // (i) Urteil über einen eigenen Zug außerhalb des Buchs: Es folgt dem Sprachwechsel, solange die Berechnung noch
+  //     vorliegt; nach dem Neuladen bleibt die Begründung in ihrer Sprache, und die Karte sagt das dazu
+  p = await mk({ locale: 'de-DE', settings: { lang: 'de', coach: 'full' } });
+  await p.waitForSelector('.board.interactive');
+  await play(p, 'e2e4');
+  await play(p, 'h2h4'); // kein Buchzug: Der Coach rechnet nach
+  const verdict = () => p.evaluate(() => {
+    const card = Array.from(document.querySelectorAll('#panelCoach .card')).find((c) => /^(Dein Zug|Your move)/i.test(c.innerText.trim()));
+    if (!card || card.querySelector('.thinking')) return null;
+    return { head: card.querySelector('.move-head').innerText.replace(/\s+/g, ' ').trim(), text: Array.from(card.querySelectorAll(':scope > p:not(.help)')).map((e) => e.innerText).join(' '),
+      note: (card.querySelector('[data-note="kept-lang"]') || { innerText: '' }).innerText, all: card.innerText };
+  });
+  await p.click('#tabCoach');
+  await p.waitForFunction(() => { const fb = window.SchachCoach.state().game.fb; return fb && fb[2] && !fb[2].pending; }, null, { timeout: 30000 }).catch(() => {});
+  s = await state(p);
+  const judgedDe = s.game.fb && s.game.fb[2];
+  check('Zug außerhalb des Buchs: Urteil berechnet, auf Deutsch', !!judgedDe && !judgedDe.pending && judgedDe.lang === 'de' && judgedDe.text.length > 0, JSON.stringify(judgedDe || null).slice(0, 160));
+  let vDe = await verdict();
+  check('… die Karte „Dein Zug“ zeigt es auf Deutsch', !!vDe && vDe.text.length > 20 && GERMAN.test(vDe.text) && /2\. h4/.test(vDe.head) && !vDe.note, JSON.stringify(vDe).slice(0, 200));
+  await p.evaluate(() => window.SchachCoach.language('en'));
+  await p.waitForFunction(() => document.documentElement.lang === 'en');
+  s = await state(p);
+  let vEn = await verdict();
+  check('Sprachwechsel bei laufender Partie: das berechnete Urteil steht jetzt auf Englisch',
+    !!vEn && vEn.text.length > 20 && vEn.text !== vDe.text && !GERMAN.test(vEn.all.replace(PROPER, '')) && !vEn.note && s.game.fb[2].lang === 'en' && s.game.fb[2].quality === judgedDe.quality,
+    JSON.stringify(vEn).slice(0, 220));
+  await clean(p, '… und der ganze Coach-Bereich ist ohne deutsche Texte');
+  await p.evaluate(() => window.SchachCoach.language('de'));
+  await p.waitForFunction(() => document.documentElement.lang === 'de');
+  let vBack = await verdict();
+  check('Zurück auf Deutsch: wieder derselbe deutsche Text', !!vBack && vBack.text === vDe.text && vBack.head === vDe.head, JSON.stringify(vBack).slice(0, 200));
+  // Neuladen: Die Berechnung liegt nicht mehr vor (gespeichert wird mit kurzer Verzögerung – erst abwarten)
+  await p.waitForFunction(() => { const st = JSON.parse(localStorage.getItem('schachcoach.v1') || 'null'); return !!st && st.settings.lang === 'de' && !!st.game.fb[2] && !st.game.fb[2].pending && st.game.fb[2].lang === 'de'; });
+  await p.reload();
+  await p.waitForSelector('.board.interactive');
+  await p.click('#tabCoach');
+  let vLoad = await verdict();
+  check('Nach dem Neuladen: Urteil unverändert auf Deutsch, ohne Hinweis', !!vLoad && vLoad.text === vDe.text && !vLoad.note, JSON.stringify(vLoad).slice(0, 200));
+  await p.evaluate(() => window.SchachCoach.language('en'));
+  await p.waitForFunction(() => document.documentElement.lang === 'en');
+  s = await state(p);
+  vEn = await verdict();
+  check('Sprachwechsel nach dem Neuladen: Zugangabe und Bewertung englisch, die Begründung bleibt deutsch',
+    !!vEn && /2\. h4/.test(vEn.head) && !GERMAN.test(vEn.head) && vEn.text === vDe.text && s.game.fb[2].lang === 'de' && s.game.fb[2].quality === judgedDe.quality, JSON.stringify(vEn).slice(0, 220));
+  check('… und die Karte sagt dazu, dass die Begründung auf Deutsch bleibt', !!vEn && /stays in German/.test(vEn.note), vEn && vEn.note);
+  const rest = (await germanLines(p)).filter((l) => !vDe.text.includes(l));
+  check('… sonst steht nichts Deutsches auf der Seite', rest.length === 0, rest.slice(0, 3).join(' ¦ '));
+  await play(p, 'd2d3');
+  s = await state(p);
+  check('… und es lässt sich weiterspielen', s.game.moves.length === 6 && s.settings.lang === 'en', String(s.game.moves.length));
+  await p.evaluate(() => window.SchachCoach.language('de'));
+  await p.waitForFunction(() => document.documentElement.lang === 'de');
+  await p.click('#navPrev'); await p.click('#navPrev'); await p.click('#navPrev');
+  vBack = await verdict();
+  check('Zurück auf Deutsch: Begründung und Karte wieder einheitlich, ohne Hinweis', !!vBack && vBack.text === vDe.text && !vBack.note && vBack.head === vDe.head, JSON.stringify(vBack).slice(0, 200));
+  await p.context().close();
+
   check('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close();
   console.log(failed ? failed + ' FAIL' : 'Alle Prüfungen bestanden.');

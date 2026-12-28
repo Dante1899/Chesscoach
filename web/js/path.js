@@ -8,7 +8,7 @@
  *   text      { de, en } oder (facts) => { de, en } – eine Zeile: was zu tun ist
  *   done      (facts) => boolean – ist die Stufe geschafft?
  *   detail    optional, (facts) => { de, en } | null – Stand, z. B. „Bestes Ergebnis: 70 %“
- *   action    Beschreibung für die Oberfläche, was sie starten soll: { kind: 'preview' | 'drill' | 'game' | …, … }
+ *   action    Beschreibung für die Oberfläche, was sie starten soll: { kind: 'preview' | 'drill' | 'game' | 'traps' | …, … }
  *   requires  optional, Kennungen von Stufen, ohne die diese Stufe gesperrt bleibt
  *   available optional, false oder (opening, facts) => boolean – „gibt es (hier) noch nicht“:
  *             solche Stufen erscheinen nicht und zählen nicht mit.
@@ -40,6 +40,8 @@
     loyalShare: 1 / 3, loyalMin: 3, loyalMax: 5,
     /** Partie mit Abweichungen: Genauigkeit in Prozent und Mindestlänge in eigenen Zügen. */
     varyAccuracy: 60, varyMinMoves: 10,
+    /** Fallen kennen: so viele Fallen der Eröffnung auf Anhieb gelöst (hat sie weniger, dann alle). */
+    trapsNeed: 3,
   };
   /** Eröffnungstreue des Computers, wie sie im Partiearchiv steht (Feld loy). */
   const LOYAL = ['high'], VARYING = ['mid', 'low'];
@@ -84,6 +86,11 @@
     const varyGames = games.filter((g) => VARYING.includes(g.loy));
     const rated = varyGames.filter((g) => typeof g.acc === 'number' && num(g.n) >= RULES.varyMinMoves);
 
+    // Fallen dieser Eröffnung (traps.js, wenn geladen) und wie viele davon schon einmal auf Anhieb gelöst wurden
+    const traps = (Array.isArray(root.SC_TRAPS) ? root.SC_TRAPS : []).filter((t) => t && typeof t.id === 'string' && t.openingId === id);
+    const solvedTraps = (p.traps && typeof p.traps === 'object' && !Array.isArray(p.traps)) ? p.traps : {};
+    const trapsSolved = traps.filter((t) => own(solvedTraps, t.id) && solvedTraps[t.id] && num(solvedTraps[t.id].ok) > 0).length;
+
     return {
       opening: { id, side, plies, ownMoves },
       ideaSeen: Math.min(plies, fact('idea')),
@@ -96,6 +103,7 @@
       varyGames: varyGames.length,
       varyRated: rated.length,
       varyBest: rated.reduce((m, g) => Math.max(m, g.acc), 0),
+      trapsTotal: traps.length, trapsSolved, trapsNeed: Math.min(RULES.trapsNeed, traps.length),
       extra, fact,
     };
   }
@@ -141,6 +149,22 @@
         ? L(`Beste Partie: ${f.loyalBest} ${f.loyalBest === 1 ? 'Buchzug' : 'Buchzüge'}.`, `Best game: ${f.loyalBest} book ${f.loyalBest === 1 ? 'move' : 'moves'}.`)
         : L('Noch keine Partie beendet.', 'No game finished yet.')),
       action: { kind: 'game', loyalty: LOYAL.slice() },
+    },
+    {
+      id: 'traps',
+      title: L('Fallen kennen', 'Know the traps'),
+      text: (f) => (f.trapsNeed >= f.trapsTotal
+        ? L(`Löse im Fallen-Training alle ${f.trapsTotal} Fallen dieser Eröffnung auf Anhieb – ohne Fehlversuch und ohne Tipp.`,
+          `Solve all ${f.trapsTotal} traps of this opening on the first try in trap training – without a wrong attempt and without a hint.`)
+        : L(`Löse im Fallen-Training ${f.trapsNeed} der ${f.trapsTotal} Fallen dieser Eröffnung auf Anhieb – ohne Fehlversuch und ohne Tipp.`,
+          `Solve ${f.trapsNeed} of the ${f.trapsTotal} traps of this opening on the first try in trap training – without a wrong attempt and without a hint.`)),
+      done: (f) => f.trapsNeed > 0 && f.trapsSolved >= f.trapsNeed,
+      detail: (f) => (f.trapsSolved
+        ? L(`${f.trapsSolved} von ${f.trapsTotal} Fallen auf Anhieb gelöst.`, `${f.trapsSolved} of ${f.trapsTotal} traps solved on the first try.`)
+        : L('Noch keine Falle auf Anhieb gelöst.', 'No trap solved on the first try yet.')),
+      action: { kind: 'traps' },
+      // ohne Fallensammlung (oder für eine Eröffnung ohne Fallen) gibt es die Stufe nicht
+      available: (opening, f) => f.trapsTotal > 0,
     },
     {
       id: 'vary',

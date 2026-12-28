@@ -148,7 +148,7 @@
   let G = null;
   /** Lernstand: Partiearchiv, Fehlersammlung, Übungsergebnisse (siehe profile.js). */
   let P = SC.Profile.empty();
-  /** Laufendes Training ({ kind: 'puzzle' | 'drill', stash: unterbrochene Partie, … }) oder null. */
+  /** Laufendes Training ({ kind: 'puzzle' | 'drill' | 'study' | 'trap', stash: unterbrochene Partie, … }) oder null. */
   let T = null;
   const newId = () => 'g' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
   let board = null;
@@ -220,7 +220,7 @@
       game: g ? {
         id: g.id, start: g.start, moves: g.moves, sans: g.sans, sanEn: g.sanEn, turns: g.turns, fb: g.fb, evals: g.evals,
         result: g.result, userSide: g.userSide, openingId: g.opening.id, level: g.level, loyalty: loyaltyOf(g), home: g.home, switches: g.switches,
-        pq: g.pq || null,
+        pq: g.pq || null, traps: g.trapsMet || [],
         flipped: T ? T.stashFlipped : (board ? board.flipped : false),
       } : null,
       profile: P,
@@ -269,7 +269,7 @@
       start: C.START_FEN, moves: [], sans: [], sanEn: [], turns: {}, fb: {}, evals: {},
       pos: new C.Position(), opening, book: SC.Book.forOpening(opening), userSide, level: S.level, loyalty: S.loyalty,
       status: 'user', result: null, view: null, preview: null, an: {}, anP: {}, hint: 0, selCand: null, proposal: null,
-      home: opening.id, switches: [], quiz: null, pq: Predict.emptyGame(),
+      home: opening.id, switches: [], quiz: null, pq: Predict.emptyGame(), trapsMet: [], judged: {},
     };
   }
   /** Eröffnungstreue, mit der diese Partie gespielt wird (ältere Spielstände kennen nur die Einstellung). */
@@ -305,7 +305,7 @@
         status: 'user', result: g.result || null, view: null, preview: null, an: {}, anP: {}, hint: 0, selCand: null, proposal: null,
         home: typeof g.home === 'string' && openingById(g.home).id === g.home ? g.home : opening.id,
         switches: Array.isArray(g.switches) ? g.switches.filter((x) => x && Number.isInteger(x.ply) && typeof x.from === 'string' && openingById(x.from).id === x.from).slice(0, 20).map((x) => ({ ply: x.ply, from: x.from })) : [],
-        quiz: null, pq: Predict.sanitizeGame(g.pq),
+        quiz: null, pq: Predict.sanitizeGame(g.pq), trapsMet: sanitizeMet(g.traps, g.moves.length), judged: {},
       };
       restoreQuizData(G);
       // Notation aus der Zugliste neu ableiten statt gespeicherten Text zu vertrauen
@@ -365,7 +365,7 @@
       if (found) turn.switched = switchStrategy(found, ply);
     }
     const ctx = { pos: G.pos, book: G.book, analysis: G.an[ply] || null, userSide: G.userSide, ply, opening: G.opening };
-    turn.plan = Coach.buildPlan(ctx);
+    turn.plan = planFor(ctx);
     if (S.predict !== 'off') preparePlanQuiz(turn, ply);
     render();
     requestAnalysis(ply).then((an) => {
@@ -383,7 +383,7 @@
         turn.chance = Coach.chance(G.pos, an, G.userSide, typeof before === 'number' ? (G.userSide === C.WHITE ? before : -before) : undefined, ply) || null;
       }
       if (turn.plan.source !== 'book') {
-        turn.plan = Coach.buildPlan({ pos: G.pos, book: G.book, analysis: an, userSide: G.userSide, ply, opening: G.opening });
+        turn.plan = planFor({ pos: G.pos, book: G.book, analysis: an, userSide: G.userSide, ply, opening: G.opening });
       }
       if (G.quiz) openPlanQuiz(ply);
       // nur Coach-Bereich und Pfeile auffrischen: eine laufende Figurenauswahl bleibt erhalten
@@ -505,7 +505,9 @@
     pushMove(m);
     G.turns[ply + 1] = { ply: ply + 1, reply };
     if (asked) G.turns[ply + 1].predict = asked;
-    $('announce').textContent = (asked ? (asked.right ? t('Richtig. ', 'Correct. ') : t('Nicht ganz. ', 'Not quite. ')) : '')
+    // gehörte dein Zug zu einer bekannten Falle, sagt die Ansage das zuerst
+    const met = (G.trapsMet || []).filter((x) => x.ply === ply - 1).map(trapMetText).filter(Boolean).join(' ');
+    $('announce').textContent = (met ? met + ' ' : '') + (asked ? (asked.right ? t('Richtig. ', 'Correct. ') : t('Nicht ganz. ', 'Not quite. ')) : '')
       + t(`${sideWord(G.userSide ^ 1)} spielt ${reply.sanDe}.`, `${sideWord(G.userSide ^ 1)} plays ${reply.sanDe}.`);
     const res = G.pos.result();
     if (res) { finish(res); return; }
@@ -525,6 +527,7 @@
       m = legal.find((x) => C.mPromo(x) === promo) || m;
     }
     if (G.puzzle) puzzleMove(m);
+    else if (G.trap) trapMove(m);
     else if (G.drill) drillMove(m);
     else if (S.coach === 'propose') propose(m);
     else userMove(m);
@@ -615,6 +618,7 @@
       fb = { ply, pending: true, label: Coach.moveLabel(ply, sanDe), sanDe, uci, quality: null, title: t('Wird bewertet', 'Being evaluated'), text: [] };
     }
     G.fb[ply] = fb;
+    meetTraps(G.pos, uci, ply); // bekannte Falle? Der Vermerk hängt am Halbzug, nicht am Urteil (das kann später ersetzt werden)
     pushMove(m);
     const res = G.pos.result();
     if (res) finish(res);
@@ -635,7 +639,11 @@
         const pos = C.replay(game.start, before);
         const mv = pos.moveFromUci(uci);
         const judged = Coach.judgeMove({ pos, move: mv, entry: null, bookEntries, analysis: an, played, userSide: game.userSide, ply, opening: game.opening });
+        judged.lang = I18n.lang; // Sprache der Begründung (siehe relocalizeGame)
         game.fb[ply] = judged;
+        // die Bewertung des gespielten Zugs bleibt (wie game.an) im Arbeitsspeicher: Damit lässt sich das Urteil nach
+        // einem Sprachwechsel in der neuen Sprache neu fassen (siehe relocalizeGame)
+        (game.judged || (game.judged = {}))[ply] = { uci, played: played || null };
         if (played) game.evals[ply + 1] = toWhite(played.score, game.userSide);
         // Fehler wandern in die Sammlung für das Fehlertraining
         if (['mistake', 'blunder'].includes(judged.quality) && judged.best && judged.best.uci !== uci) {
@@ -660,7 +668,7 @@
   /** Stand der Fragen in dieser Partie (Übungsstellungen und ältere Spielstände bekommen ihn bei Bedarf). */
   function pqOf(g) { return g.pq || (g.pq = Predict.emptyGame()); }
   /** In Übungen, im Fehlertraining und beim Ansehen einer Eröffnung wird nicht gefragt. */
-  const quizAllowed = () => S.predict !== 'off' && !!G && !T && !G.drill && !G.puzzle && !G.study;
+  const quizAllowed = () => S.predict !== 'off' && !!G && !T && !G.drill && !G.puzzle && !G.study && !G.trap;
   /** Die offene Frage „Was antwortet der Gegner?“ (der Zug des Computers wird so lange zurückgehalten) oder null. */
   const replyQuiz = () => (G && G.quiz && G.quiz.kind === 'reply' && G.quiz.state === 'ask' ? G.quiz : null);
   /** Die Frage „Welcher Plan passt jetzt?“: state 'wait' (die Analyse läuft noch) oder 'ask' – oder null. */
@@ -978,7 +986,7 @@
    * Liefert die Stufen des Lernpfads, die dadurch gerade geschafft wurden (Kennungen, meist keine).
    */
   function recordGame(game) {
-    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle || game.study) return [];
+    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle || game.study || game.trap) return [];
     const sum = Coach.summary(Object.keys(game.fb).map((k) => ({ feedback: game.fb[k] })), game.userSide);
     if (sum.moves < 4) return [];
     let book = 0;
@@ -1028,6 +1036,8 @@
     for (const k of Object.keys(G.fb)) if (+k >= keep) delete G.fb[k];
     for (const k of Object.keys(G.evals)) if (+k > keep) delete G.evals[k];
     for (const k of Object.keys(G.anP)) if (+k > keep) { delete G.anP[k]; delete G.an[k]; }
+    for (const k of Object.keys(G.judged || {})) if (+k >= keep) delete G.judged[k];
+    if (G.trapsMet) G.trapsMet = G.trapsMet.filter((x) => x.ply < keep);
     // Vorausdenken: Eine offene Frage gehört zum zurückgenommenen Zug und verschwindet mit ihm
     if (G.quiz) G.quiz = null;
     if (G.pq) {
@@ -1061,6 +1071,7 @@
     if (!G) return;
     if (G.preview) {
       const p = G.preview;
+      stopDemo(); // wer selbst blättert, hält eine laufende Vorführung an
       p.idx = dir === -2 ? 0 : dir === 2 ? p.ucis.length : Math.max(0, Math.min(p.ucis.length, p.idx + dir));
       trackPreview();
       render();
@@ -1071,12 +1082,13 @@
   }
   /** `kind` kennzeichnet die Vorschau unabhängig von der Sprache des Titels (z. B. 'main' für die Hauptvariante). */
   function startPreview(baseMoves, ucis, title, idx, kind) {
+    stopDemo();
     G.view = null;
     G.preview = { base: baseMoves.slice(), ucis: ucis.slice(), title, idx: idx === undefined ? 1 : idx, kind: kind || '' };
     trackPreview();
     render();
   }
-  function endPreview() { G.preview = null; G.view = null; render(); }
+  function endPreview() { stopDemo(); G.preview = null; G.view = null; render(); }
 
   /** Welche Stellung ist gerade auf dem Brett zu sehen? */
   function shown() {
@@ -1103,7 +1115,7 @@
 
   function renderTop() {
     $('chipSide').textContent = G.puzzle ? t('Fehlertraining', 'Mistake training') : G.drill ? t('Eröffnung üben', 'Opening practice')
-      : G.study ? t('Lernpfad', 'Learning path') : t('Du spielst ', 'You play ') + sideWord(G.userSide);
+      : G.trap ? t('Fallen-Training', 'Trap training') : G.study ? t('Lernpfad', 'Learning path') : t('Du spielst ', 'You play ') + sideWord(G.userSide);
     $('chipName').textContent = G.opening.name;
   }
 
@@ -1131,6 +1143,13 @@
       if (pz.state === 'solved') arrows.push(Object.assign(uciSquares(pz.tryUci), { kind: 'plan' }));
       if (pz.state === 'shown') arrows.push(Object.assign(uciSquares(it.best), { kind: 'plan' }));
       if (pz.hinted && (pz.state === 'ask' || pz.state === 'wrong')) marks.push({ sq: uciSquares(it.best).from, kind: 'plan' });
+    } else if (v.live && G.trap) {
+      const tr = G.trap, want = trapWanted(tr);
+      if (['ask', 'wrong', 'fell'].includes(tr.state)) {
+        if (tr.reveal && want) arrows.push(Object.assign(uciSquares(want), { kind: 'plan' }));
+        else if (tr.state === 'fell') arrows.push(Object.assign(uciSquares(tr.item.tempting), { kind: 'danger' }));
+        else if (tr.state === 'wrong' && tr.tryUci) arrows.push(Object.assign(uciSquares(tr.tryUci), { kind: 'own' }));
+      } else if (tr.state === 'checking' && tr.tryUci) arrows.push(Object.assign(uciSquares(tr.tryUci), { kind: 'own' }));
     } else if (v.live && G.drill) {
       const d = G.drill, main = G.status === 'user' ? G.book.lookup(G.pos)[0] : null;
       if (main && d.reveal) arrows.push(Object.assign(uciSquares(main.uci), { kind: 'plan' }));
@@ -1274,10 +1293,14 @@
         h('span', { class: 'strip-title', text: p.title }),
         h('button', { type: 'button', class: 'btn btn-small', text: t('Zurück', 'Back'), disabled: p.idx <= 0, onclick: () => step(-1) }),
         h('button', { type: 'button', class: 'btn btn-small', text: t('Weiter', 'Next'), disabled: p.idx >= p.ucis.length, onclick: () => step(1) }),
-        h('button', { type: 'button', class: 'btn btn-small btn-primary', 'data-act': 'preview-end', text: G.study ? t('Vorschau schließen', 'Close preview') : t('Zur Partie', 'Back to game'), onclick: endPreview })));
-      strip.appendChild(moveButtons(p.base.length, sans, p.idx, (i) => { p.idx = i; trackPreview(); render(); }, G.userSide));
-      // Buchkommentar zum zuletzt gezeigten Zug
-      if (p.idx > 0 && G.book) {
+        h('button', { type: 'button', class: 'btn btn-small btn-primary', 'data-act': 'preview-end', text: G.trap ? (G.trap.state === 'fell' ? t('Zurück zur Aufgabe', 'Back to the task') : t('Vorschau schließen', 'Close preview'))
+            : G.study ? t('Vorschau schließen', 'Close preview') : t('Zur Partie', 'Back to game'),
+          onclick: () => { if (G.trap && G.trap.state === 'fell') { retryTrap(); focusPanel('Coach'); } else endPreview(); } })));
+      strip.appendChild(moveButtons(p.base.length, sans, p.idx, (i) => { stopDemo(); p.idx = i; trackPreview(); render(); }, G.userSide));
+      // Buchkommentar zum zuletzt gezeigten Zug (nicht in der Vorführung einer Falle: Dort erklärt die Karte des Coachs)
+      if (isTrapDemo(p)) {
+        if (p.idx >= p.ucis.length) strip.appendChild(h('p', { class: 'strip-text', text: t('Ende der Zugfolge. Die Erklärung steht in der Karte des Coachs.', 'End of the line. The explanation is in the coach card.') }));
+      } else if (p.idx > 0 && G.book) {
         const before = C.replay(G.start, p.base.concat(p.ucis.slice(0, p.idx - 1)));
         const e = G.book.find(before, p.ucis[p.idx - 1]);
         if (e && e.comment) strip.appendChild(h('p', { class: 'strip-text', text: e.comment }));
@@ -1319,6 +1342,13 @@
       h('div', { class: 'kicker', text: t('Dein Zug', 'Your move') }),
       h('div', { class: 'move-head' }, h('span', { class: 'move-mid', text: fb.label }), badge(fb)));
     if (!quiet) paragraphs(fb.text).forEach((p) => card.appendChild(p));
+    // Begründung aus einer Berechnung, die nach einem Sprachwechsel nicht mehr vorliegt (etwa nach dem Neuladen): Sie bleibt
+    // in ihrer Sprache, und die Karte sagt das dazu
+    if (!quiet && !fb.pending && (fb.lang === 'de' || fb.lang === 'en') && fb.lang !== I18n.lang && Array.isArray(fb.text) && fb.text.length) {
+      card.appendChild(h('p', { class: 'help', 'data-note': 'kept-lang', lang: I18n.lang, text: fb.lang === 'de'
+        ? t('Diese Begründung wurde vor dem Sprachwechsel berechnet und bleibt auf Deutsch.', 'This explanation was calculated before the language switch and stays in German.')
+        : t('Diese Begründung wurde vor dem Sprachwechsel berechnet und bleibt auf Englisch.', 'This explanation was calculated before the language switch and stays in English.') }));
+    }
     if (fb.switched) {
       const from = switchName(fb.switched, 'from'), to = switchName(fb.switched, 'to');
       card.appendChild(switchNote(fb.switched.open
@@ -1327,6 +1357,8 @@
         : t(`Eröffnung erkannt: ${to}. Der Coach folgt ab jetzt dieser Eröffnung statt „${from}“.`,
           `Opening recognized: ${to}. From now on the coach follows this opening instead of “${from}”.`)));
     }
+    // gehört der Zug zu einer bekannten Falle, nennt der Coach sie – erst jetzt, nach dem Zug
+    for (const x of (G.trapsMet || []).filter((y) => y.ply === fb.ply)) { const note = trapMetNote(x, fb); if (note) card.appendChild(note); }
     const acts = h('div', { class: 'actions' });
     const base = G.moves.slice(0, fb.ply);
     if (fb.best && fb.best.uci !== fb.uci && ['inacc', 'mistake', 'blunder'].includes(fb.quality)) {
@@ -1413,6 +1445,11 @@
     }
     const answered = turn.planQuiz ? planQuizNote(turn) : null;
     if (answered) card.appendChild(answered);
+    // nur im Modus „Begleiten“: ein Wink, dass hier eine bekannte Falle lauert – ohne den Zug zu nennen
+    if (S.coach === 'full' && !T && turn.ply === G.moves.length && trapsAt(G.pos).some((x) => x.type === 'avoid')) {
+      card.appendChild(h('div', { class: 'alert', role: 'note', 'data-note': 'trap-warn' },
+        h('p', { text: t('Achtung, hier gibt es eine bekannte Falle – prüfe deinen Zug genau.', 'Careful, there is a well-known trap here – check your move closely.') })));
+    }
     if (plan.source !== 'pending' && (S.coach !== 'errors' || G.hint > 0)) card.appendChild(h('p', { text: plan.intro }));
     const show = revealed();
     if (plan.source === 'pending') {
@@ -1434,9 +1471,9 @@
       if (plan.lookahead) {
         const la = plan.lookahead;
         const box = h('div', { class: 'ahead' },
-          h('div', { class: 'kicker', text: la.source === 'book' ? t('Vorausdenken: so geht die Theorie weiter', 'Looking ahead: how theory continues') : t('Vorausdenken: die berechnete Hauptvariante', 'Looking ahead: the calculated main line') }),
+          h('div', { class: 'kicker', text: la.source === 'book' ? t('Blick voraus: so geht die Theorie weiter', 'Looking ahead: how theory continues') : t('Blick voraus: die berechnete Hauptvariante', 'Looking ahead: the calculated main line') }),
           h('div', { class: 'ahead-line', text: la.text }),
-          h('button', { type: 'button', class: 'btn btn-small', text: t('Auf dem Brett durchspielen', 'Play through on the board'), onclick: () => startPreview(G.moves, la.ucis, t('Vorausdenken', 'Looking ahead'), 1) }));
+          h('button', { type: 'button', class: 'btn btn-small', text: t('Auf dem Brett durchspielen', 'Play through on the board'), onclick: () => startPreview(G.moves, la.ucis, t('Blick voraus', 'Looking ahead'), 1) }));
         if (plan.branches.length > 1) {
           const ul = h('ul', { class: 'branches' });
           for (const b of plan.branches) {
@@ -1518,9 +1555,9 @@
     const plan = turn.plan, la = plan && plan.lookahead;
     if (vd.kind === 'confirm' && la && la.ucis[0] === prop.uci && la.ucis.length > 1) {
       card.appendChild(h('div', { class: 'ahead' },
-        h('div', { class: 'kicker', text: la.source === 'book' ? t('Vorausdenken: so geht die Theorie weiter', 'Looking ahead: how theory continues') : t('Vorausdenken: die berechnete Hauptvariante', 'Looking ahead: the calculated main line') }),
+        h('div', { class: 'kicker', text: la.source === 'book' ? t('Blick voraus: so geht die Theorie weiter', 'Looking ahead: how theory continues') : t('Blick voraus: die berechnete Hauptvariante', 'Looking ahead: the calculated main line') }),
         h('div', { class: 'ahead-line', text: la.text }),
-        h('button', { type: 'button', class: 'btn btn-small', text: t('Auf dem Brett durchspielen', 'Play through on the board'), onclick: () => startPreview(G.moves, la.ucis, t('Vorausdenken', 'Looking ahead'), 1) })));
+        h('button', { type: 'button', class: 'btn btn-small', text: t('Auf dem Brett durchspielen', 'Play through on the board'), onclick: () => startPreview(G.moves, la.ucis, t('Blick voraus', 'Looking ahead'), 1) })));
     }
     const good = vd.kind === 'confirm' || vd.kind === 'ok';
     const acts = h('div', { class: 'actions' });
@@ -1606,6 +1643,8 @@
       card.appendChild(h('div', { class: 'h3', text: t('Für die nächste Partie', 'For the next game') }));
       card.appendChild(h('ul', { class: 'bullets' }, sum.lessons.map((text) => h('li', { text }))));
     }
+    const metTraps = trapsMetBlock();
+    if (metTraps) card.appendChild(metTraps);
     const advice = adviceBlock();
     if (advice) card.appendChild(advice);
     // Lernpfad: hat diese Partie eine Stufe geschafft, steht hier die Bestätigung, sonst der Stand
@@ -1664,8 +1703,28 @@
     // eine offene Frage bleibt an ihrem Platz, auch wenn darüber Text dazukommt (das Urteil über den eigenen Zug trifft oft später ein)
     const openQuiz = panel.hidden ? null : panel.querySelector('#quizCard');
     const anchor = openQuiz ? openQuiz.getBoundingClientRect().top - panel.getBoundingClientRect().top : null;
+    const hadFocus = panel.contains(document.activeElement);
+    // Fallen-Training: Wer mit der Tastatur durch die Zugfolge der Aufgabe blättert, bleibt auf dem angewählten Zug
+    const lineAt = hadFocus ? Array.from(panel.querySelectorAll('#trapLine .mv')).indexOf(document.activeElement) : -1;
     panel.textContent = '';
     const len = G.moves.length;
+    if (G.trap) {
+      // die Karte bleibt auch beim Blättern durch die Zugfolge stehen
+      const tr = G.trap, card = trapCard(), part = card.querySelector('#trapState');
+      panel.appendChild(card);
+      // nach einem Schritt (Zug, Tipp, Lösung) den veränderten Teil in den sichtbaren Bereich holen; sonst bleibt die Leseposition
+      const key = [tr.item.id, tr.state, tr.step, tr.tryUci, tr.hinted, tr.reveal, tr.retry].join('|');
+      if (key !== tr.drawn && !panel.hidden) {
+        const first = !tr.drawn;
+        tr.drawn = key;
+        jumpScroll(panel, first || !part ? 0 : Math.max(0, part.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop - 10));
+      } else jumpScroll(panel, Math.min(keepScroll, panel.scrollHeight));
+      refocus(panel, focused);
+      const lineBtn = lineAt >= 0 ? panel.querySelectorAll('#trapLine .mv')[lineAt] : null;
+      if (lineBtn) lineBtn.focus({ preventScroll: true });
+      if (hadFocus && !panel.contains(document.activeElement)) focusPanel('Coach');
+      return;
+    }
     if (G.puzzle && !(G.view !== null && !G.preview)) { panel.appendChild(puzzleCard()); return; }
     if (G.study) { panel.appendChild(studyCard()); return; }
     if (G.drill && !(G.view !== null && !G.preview)) {
@@ -1762,6 +1821,7 @@
     if (G && replyQuiz()) { hintReplyQuiz(); return; }
     if (!G || G.status !== 'user') return;
     if (G.puzzle) { G.puzzle.hinted = true; G.view = null; G.preview = null; selectTab('Coach'); render(); return; }
+    if (G.trap) { hintTrap(); return; }
     if (G.drill) {
       const d = G.drill;
       d.hinted = true; d.hintLevel = Math.min(2, (d.hintLevel || 0) + 1);
@@ -1807,6 +1867,17 @@
     panel.appendChild(h('ul', { class: 'bullets' }, (o.plans || []).map((text) => h('li', { text }))));
     panel.appendChild(h('div', { class: 'h3', text: t('Darauf musst du achten', 'What to watch out for') }));
     panel.appendChild(h('ul', { class: 'bullets' }, (o.watch || []).map((text) => h('li', { text }))));
+    // Fallen dieser Eröffnung als Aufgaben (Freies Spiel: die ganze Sammlung)
+    const traps = trapsOf(o.id);
+    if (traps.length) {
+      const n = traps.length, running = !!T && T.kind === 'trap' && !T.done;
+      panel.appendChild(h('p', { class: 'plan-traps', id: 'planTraps', 'data-total': String(n) },
+        o.id === 'frei' ? t(`${n} Fallen aus allen Eröffnungen – `, `${n} traps from all openings – `)
+          : t(`${n} ${n === 1 ? 'Falle' : 'Fallen'} zu dieser Eröffnung – `, `${n} ${n === 1 ? 'trap' : 'traps'} for this opening – `),
+        h('button', { type: 'button', class: 'linkbtn', 'data-act': 'plan-traps', text: running ? t('weiter üben', 'continue practicing') : t('üben', 'practice'),
+          'aria-label': running ? t('Fallen-Training fortsetzen', 'Continue trap training') : t('Fallen dieser Eröffnung üben', 'Practice the traps of this opening'),
+          onclick: () => { if (T && T.kind === 'trap' && !T.done) { selectTab('Coach'); focusPanel('Coach'); } else startTraps({ op: o.id }); } })));
+    }
     panel.appendChild(h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'btn', text: t('Andere Strategie wählen', 'Choose another strategy'), onclick: openSetup })));
   }
@@ -1909,6 +1980,7 @@
 
   /** Unterbricht die laufende Partie; sie bleibt gespeichert und geht nach dem Training weiter. */
   function enterTraining(kind, data) {
+    stopDemo();
     if (!T) {
       oppEngine.cancel();
       G.gen++;
@@ -1923,6 +1995,7 @@
 
   function leaveTraining() {
     if (!T) return;
+    stopDemo();
     const stash = T.stash, flipped = T.stashFlipped;
     stash.gen = G.gen + 1;
     T = null; G = stash; G.view = null; G.preview = null;
@@ -2217,6 +2290,579 @@
     return card;
   }
 
+  // ---------- Fallen-Training ----------
+  // Die Fallen stehen in traps.js (SC_TRAPS, geprüft mit tests/validate-traps.js), der Lernstand in P.traps (profile.js).
+  // Eine Runde ist ein Training wie Fehlertraining und Übung: T.kind === 'trap', G.trap ist die laufende Aufgabe.
+  // Texte der Fallen sind Paare { de, en } und werden erst beim Anzeigen gewählt; gemerkt werden nur Züge (UCI).
+
+  const TRAPS = (Array.isArray(window.SC_TRAPS) ? window.SC_TRAPS : []).filter((x) => x && typeof x.id === 'string' && knownOpening(x.openingId) && Array.isArray(x.line)
+    && (x.type === 'punish' ? Array.isArray(x.solution) && x.solution.length > 0 : x.type === 'avoid' && typeof x.tempting === 'string' && Array.isArray(x.refute) && Array.isArray(x.safe) && x.safe.length > 0));
+  const trapById = (id) => TRAPS.find((x) => x.id === id) || null;
+  /** Fallen einer Eröffnung; „Freies Spiel“ hat keine eigenen und bekommt alle. */
+  const trapsOf = (opId) => (opId === 'frei' ? TRAPS.slice() : TRAPS.filter((x) => x.openingId === opId));
+  /** Höchstzahl der Aufgaben in einer Runde. */
+  const TRAP_ROUND = 8;
+  /** Was in einer Partie mit einer Falle geschehen kann: hineingetappt, die Widerlegung gefunden, ausgewichen. */
+  const TRAP_MET = ['fell', 'found', 'avoided'];
+  const trapSolved = (x) => SC.Profile.trapSolved(P, x.id);
+
+  /** Zug in der Schreibweise der eingestellten Sprache; `moves`: Zugfolge bis zur Stellung, in der er gespielt wird. */
+  function sanAfter(moves, uci) {
+    try { const pos = C.replay(C.START_FEN, moves), m = pos.moveFromUci(uci); return m ? C.sanDe(pos.san(m)) : ''; } catch (err) { return ''; }
+  }
+  /** Zugfolge als Text („4. Sxe5 Dg5 5. Sxf7“), beginnend nach `moves`. */
+  function lineAfter(moves, ucis) {
+    try { return Coach.lineText(moves.length, Coach.sansOfLine(C.replay(C.START_FEN, moves), ucis)); } catch (err) { return ''; }
+  }
+
+  /**
+   * Reihenfolge einer Runde: zuerst die Fallen, die noch nie auf Anhieb gelöst wurden (leichte zuerst), danach die
+   * fälligen Wiederholungen (die am längsten fällige zuerst).
+   */
+  function trapQueue(list, now) {
+    const open = list.filter((x) => !trapSolved(x)).sort((a, b) => a.level - b.level);
+    const again = list.filter((x) => trapSolved(x) && SC.Profile.trapIsDue(P, x.id, now))
+      .sort((a, b) => SC.Profile.trapEntry(P, a.id).due - SC.Profile.trapEntry(P, b.id).due);
+    return open.concat(again);
+  }
+  /** Alle Fallen, die jetzt zur Wiederholung anstehen – über alle Eröffnungen beider Farben. */
+  function trapsDue(now) {
+    return TRAPS.filter((x) => SC.Profile.trapIsDue(P, x.id, now))
+      .sort((a, b) => (SC.Profile.trapEntry(P, a.id).ok - SC.Profile.trapEntry(P, b.id).ok) || (SC.Profile.trapEntry(P, a.id).due - SC.Profile.trapEntry(P, b.id).due));
+  }
+
+  /**
+   * Startet eine Runde. `what`: { op } = Fallen einer Eröffnung ('frei': alle), { due: true } = alle fälligen,
+   * { ids } = bestimmte Fallen. Ist für eine Eröffnung nichts offen und nichts fällig, werden alle wiederholt.
+   */
+  function startTraps(what) {
+    const now = Date.now();
+    let list;
+    if (what.ids) list = what.ids.map(trapById).filter(Boolean);
+    else if (what.due) list = trapsDue(now);
+    else {
+      const all = trapsOf(what.op);
+      list = trapQueue(all, now);
+      if (!list.length) list = all.slice().sort((a, b) => a.level - b.level);
+    }
+    if (!list.length) return;
+    stopDemo();
+    enterTraining('trap', { queue: list.slice(0, TRAP_ROUND).map((x) => x.id), idx: 0, clean: 0, done: false, scope: what.ids ? 'ids' : what.due ? 'due' : 'op', op: what.ids || what.due ? '' : what.op });
+    loadTrap();
+    focusPanel('Coach');
+  }
+
+  function loadTrap() {
+    stopDemo();
+    while (T.idx < T.queue.length) {
+      const item = trapById(T.queue[T.idx]);
+      if (item) {
+        try {
+          const side = item.side === 'b' ? C.BLACK : C.WHITE;
+          const g = sessionGame(item.line, openingById(item.openingId), side, {
+            trap: {
+              item, base: item.line.length, state: 'ask', step: 0, tries: 0, wrong: 0, hinted: false, reveal: false, retry: false,
+              graded: false, first: false, outcome: '', tryUci: '', judge: null, fb: null, fbLang: '', alt: false, pathDone: [], drawn: '',
+            },
+          });
+          const wanted = item.type === 'punish' ? [item.solution[0]] : [item.tempting].concat(item.safe);
+          if (g.pos.side !== side || g.pos.result() || !wanted.every((u) => g.pos.moveFromUci(u))) throw new Error('Falle passt nicht');
+          G = g;
+          board.setFlipped(side === C.BLACK);
+          selectTab('Coach'); render();
+          $('announce').textContent = t(`Falle ${T.idx + 1} von ${T.queue.length}: ${loc(item.name)}. ${loc(item.ask)}`, `Trap ${T.idx + 1} of ${T.queue.length}: ${loc(item.name)}. ${loc(item.ask)}`);
+          return;
+        } catch (err) { /* fehlerhafte Falle: überspringen */ }
+      }
+      T.idx++;
+    }
+    T.done = true;
+    if (G.trap) { G.trap.state = 'done'; G.status = 'idle'; G.view = null; G.preview = null; render(); } else leaveTraining();
+  }
+
+  function nextTrap() {
+    if (!T || T.kind !== 'trap') return;
+    T.idx++;
+    loadTrap();
+    focusPanel('Coach');
+  }
+
+  /**
+   * Trägt das Ergebnis der Aufgabe ein – genau einmal: beim ersten Fehlversuch, beim Zeigen der Lösung oder beim Lösen.
+   * „Auf Anhieb“ heißt: kein Fehlversuch, kein Tipp, keine gezeigte Lösung. Damit kann eine Stufe des Lernpfads geschafft sein.
+   */
+  function gradeTrap(first) {
+    const tr = G.trap;
+    if (tr.graded) return;
+    tr.graded = true; tr.first = !!first;
+    tr.pathDone = pathUpdate(tr.item.openingId, () => { tr.outcome = SC.Profile.trapResult(P, tr.item.id, !!first, Date.now()); });
+    if (first) T.clean++;
+    save();
+  }
+
+  /** Dein Zug in einer Fallen-Aufgabe. */
+  function trapMove(m) {
+    const tr = G.trap, it = tr.item, uci = G.pos.uci(m);
+    if (!['ask', 'wrong', 'fell'].includes(tr.state)) { renderBoard(false); return; }
+    tr.tryUci = uci; tr.judge = null; tr.fb = null;
+    if (it.type === 'punish') {
+      if (uci === it.solution[tr.step]) trapAdvance(m); else trapWrong(true);
+    } else if (uci === it.tempting) trapFell();
+    else if (it.safe.includes(uci)) { pushMove(m); trapSolve(false); } else trapJudge(m);
+  }
+
+  /** Ein Fehlversuch. `counts`: Er ist belegt (durch die Daten der Falle oder die Berechnung des Coachs). */
+  function trapWrong(counts) {
+    const tr = G.trap;
+    tr.state = 'wrong'; G.status = 'user';
+    if (counts) { tr.tries++; tr.wrong++; gradeTrap(false); }
+    sound('bad');
+    $('announce').textContent = trapWrongText(G) + ' ' + t('Versuch es noch einmal.', 'Try again.');
+    render();
+  }
+
+  /**
+   * Der eine Satz zu einem Fehlversuch – für Karte und Ansage. Behauptet wird nur, was belegt ist: Bei einer Falle zum
+   * Bestrafen ist der Zug schlicht nicht der gesuchte; bei „nicht hereinfallen“ zählt das Urteil der Berechnung, und ohne
+   * ihr Ergebnis bleibt der Satz neutral.
+   */
+  function trapWrongText(g) {
+    const tr = g.trap, tried = sanAfter(g.moves, tr.tryUci);
+    if (tr.item.type === 'punish') return t(`${tried} ist nicht der gesuchte Zug.`, `${tried} is not the move we are looking for.`);
+    const fb = trapFeedback(g);
+    if (!fb || !tr.judge || !tr.judge.rated) return t(`${tried} kann ich gerade nicht beurteilen.`, `I cannot judge ${tried} right now.`);
+    return fb.quality === 'inacc'
+      ? t(`${tried} ist nicht der Zug, auf den die Falle wartet – aber ungenau.`, `${tried} is not the move the trap is waiting for – but it is inaccurate.`)
+      : t(`${tried} ist nicht der Zug, auf den die Falle wartet – aber ein anderer Fehler.`, `${tried} is not the move the trap is waiting for – but it is a different mistake.`);
+  }
+
+  /** Richtiger Zug in einer Falle zum Bestrafen: Er wird gespielt, der Gegner antwortet, und es geht weiter bis zum Ende der Lösung. */
+  function trapAdvance(m) {
+    const tr = G.trap, it = tr.item, game = G;
+    const san = C.sanDe(G.pos.san(m));
+    pushMove(m);
+    tr.step++; tr.tries = 0; tr.reveal = false; tr.tryUci = '';
+    if (tr.step >= it.solution.length) { trapSolve(false); return; }
+    tr.state = 'reply'; G.status = 'cpu';
+    $('announce').textContent = t(`Richtig: ${san}.`, `Correct: ${san}.`);
+    render();
+    delay(700).then(() => {
+      if (G !== game || game.trap !== tr || tr.state !== 'reply') return;
+      const reply = game.pos.moveFromUci(it.solution[tr.step]);
+      if (!reply) { trapSolve(false); return; }
+      const rs = C.sanDe(game.pos.san(reply));
+      pushMove(reply);
+      tr.step++;
+      if (tr.step >= it.solution.length) { trapSolve(false); return; }
+      tr.state = 'ask'; game.status = 'user';
+      $('announce').textContent = t(`${sideWord(game.userSide ^ 1)} antwortet ${rs}. Wie geht es weiter?`, `${sideWord(game.userSide ^ 1)} replies ${rs}. How do you continue?`);
+      render();
+    });
+  }
+
+  /** Die Aufgabe ist gelöst. `alt`: mit einem anderen guten Zug als denen, die die Falle nennt (vom Coach berechnet). */
+  function trapSolve(alt) {
+    const tr = G.trap;
+    tr.state = 'solved'; tr.alt = !!alt; G.status = 'idle'; tr.reveal = false;
+    gradeTrap(tr.wrong === 0 && !tr.hinted);
+    sound('good');
+    const op = tr.item.openingId;
+    $('announce').textContent = (tr.first ? t('Richtig – auf Anhieb gelöst.', 'Correct – solved on the first try.') : t('Richtig.', 'Correct.'))
+      + ' ' + loc(tr.item.explain) + (tr.pathDone.length ? ' ' + pathDoneText(op, tr.pathDone) : '');
+    render();
+  }
+
+  /** Du hast den verlockenden Zug gespielt: Das Brett zeigt Zug für Zug, wie er widerlegt wird; danach geht es zurück zur Aufgabe. */
+  function trapFell() {
+    const tr = G.trap, it = tr.item;
+    tr.state = 'fell'; G.status = 'user'; tr.tries++; tr.wrong++; tr.retry = true;
+    gradeTrap(false);
+    sound('bad');
+    $('announce').textContent = t(`${sanAfter(G.moves, it.tempting)} ist genau der Zug, auf den die Falle wartet. Die Widerlegung: ${lineAfter(G.moves, [it.tempting].concat(it.refute))}. ${loc(it.explain)}`,
+      `${sanAfter(G.moves, it.tempting)} is exactly the move the trap is waiting for. The refutation: ${lineAfter(G.moves, [it.tempting].concat(it.refute))}. ${loc(it.explain)}`);
+    startDemo('refute');
+  }
+
+  /** Zurück zur Aufgabe nach der gezeigten Widerlegung. */
+  function retryTrap() {
+    const tr = G.trap;
+    if (!tr || tr.state !== 'fell') return;
+    stopDemo();
+    tr.state = 'ask'; tr.tryUci = ''; G.status = 'user'; G.preview = null; G.view = null;
+    render();
+    $('announce').textContent = t('Zurück zur Aufgabe. ', 'Back to the task. ') + loc(tr.item.ask);
+  }
+
+  /**
+   * Ein Zug, den die Falle weder als verlockend noch als richtig nennt: Der Coach rechnet ihn nach wie im Fehlertraining.
+   * Ein Buchzug oder ein guter Zug gilt als gelöst („auch gut“), alles andere als Fehlversuch mit dem Urteil des Coachs.
+   * Ohne Ergebnis der Berechnung wird nichts behauptet und nichts gewertet.
+   */
+  function trapJudge(m) {
+    const tr = G.trap, game = G, ply = G.moves.length, uci = G.pos.uci(m);
+    tr.state = 'checking'; G.status = 'idle';
+    render();
+    (async () => {
+      const current = () => G === game && game.trap === tr && tr.state === 'checking' && tr.tryUci === uci;
+      const inBook = !!(game.book && game.book.find(game.pos, uci));
+      const an = await requestAnalysis(ply);
+      if (!current()) return;
+      let played = an && an.lines ? an.lines.find((l) => l.move === uci) : null;
+      if (an && !played) played = await coachEngine.request('evalMove', { start: game.start, moves: game.moves.slice(), move: uci, timeMs: 450, minDepth: ANALYSIS_DEPTH, maxMs: 4000 }).catch(() => null);
+      if (!current()) return;
+      tr.judge = { uci, an: an || null, played: played || null, inBook, rated: inBook || !!played };
+      const fb = trapFeedback(game);
+      if (tr.judge.rated && fb && ['book', 'best', 'good'].includes(fb.quality)) {
+        const mv = game.pos.moveFromUci(uci);
+        if (mv) pushMove(mv);
+        trapSolve(true);
+      } else trapWrong(tr.judge.rated && !!fb);
+    })();
+  }
+
+  /**
+   * Urteil des Coachs über den nachgerechneten Zug, in der gerade eingestellten Sprache: Es wird aus der gemerkten
+   * Berechnung neu gefasst, wenn die Sprache gewechselt hat.
+   */
+  function trapFeedback(g) {
+    const tr = g.trap, j = tr && tr.judge;
+    if (!j) return null;
+    if (!tr.fb || tr.fbLang !== I18n.lang) {
+      try {
+        const pos = C.replay(g.start, g.moves.slice(0, tr.base)), mv = pos.moveFromUci(j.uci);
+        const entry = j.inBook && g.book ? g.book.find(pos, j.uci) : null;
+        tr.fb = mv ? Coach.judgeMove({ pos, move: mv, entry, bookEntries: [], analysis: j.an, played: j.played, userSide: g.userSide, ply: tr.base, opening: g.opening, proposal: true }) : null;
+      } catch (err) { tr.fb = null; }
+      tr.fbLang = I18n.lang;
+    }
+    return tr.fb;
+  }
+
+  function hintTrap() {
+    const tr = G.trap;
+    if (!tr || !['ask', 'wrong', 'fell'].includes(tr.state)) return;
+    tr.hinted = true;
+    G.view = null;
+    selectTab('Coach');
+    render();
+    $('announce').textContent = t('Tipp: ', 'Hint: ') + loc(tr.item.hint);
+  }
+
+  /** Nach zwei Fehlversuchen bietet der Coach den Zug an: Er erscheint als Pfeil und wird von dir selbst gespielt. */
+  function revealTrapMove() {
+    const tr = G.trap;
+    if (!tr || !['ask', 'wrong', 'fell'].includes(tr.state)) return;
+    stopDemo();
+    gradeTrap(false);
+    tr.reveal = true; tr.state = 'ask'; tr.tryUci = ''; G.status = 'user'; G.view = null; G.preview = null;
+    render();
+    const want = trapWanted(tr);
+    $('announce').textContent = t(`Der Zug ist ${sanAfter(G.moves, want)}. Spiele ihn auf dem Brett.`, `The move is ${sanAfter(G.moves, want)}. Play it on the board.`);
+  }
+
+  /** Der Zug, den die Aufgabe gerade verlangt (bei „nicht hereinfallen“: die Empfehlung des Coachs). */
+  const trapWanted = (tr) => (tr.item.type === 'punish' ? tr.item.solution[tr.step] : tr.item.safe[0]);
+
+  function showTrapSolution() {
+    const tr = G.trap;
+    if (!tr || !['ask', 'wrong', 'fell'].includes(tr.state)) return;
+    gradeTrap(false);
+    tr.state = 'shown'; tr.tryUci = ''; tr.reveal = false; G.status = 'idle'; G.view = null;
+    $('announce').textContent = t('Die Lösung: ', 'The solution: ') + lineAfter(G.moves, trapDemo(G, 'solution').ucis) + '. ' + loc(tr.item.explain);
+    startDemo('solution');
+  }
+
+  // ----- Vorführen auf dem Brett: Widerlegung und Lösung laufen als Vorschau, Zug für Zug -----
+
+  /** Was eine Vorführung zeigt: { base: Zugfolge bis zum Start, ucis: die gezeigten Züge }. */
+  function trapDemo(g, kind) {
+    const tr = g.trap, it = tr.item;
+    if (kind === 'refute') return { base: g.moves.slice(0, tr.base), ucis: [it.tempting].concat(it.refute) };
+    return { base: g.moves.slice(), ucis: it.type === 'punish' ? it.solution.slice(tr.step) : [it.safe[0]] };
+  }
+  const trapDemoTitle = (kind) => (kind === 'refute' ? t('Die Widerlegung', 'The refutation') : t('Die Lösung', 'The solution'));
+  const isTrapDemo = (pv) => !!pv && (pv.kind === 'trap-refute' || pv.kind === 'trap-solution');
+
+  let demoTimer = 0;
+  function stopDemo() { clearTimeout(demoTimer); demoTimer = 0; }
+
+  /** Legt die Vorführung als Vorschau aufs Brett (erster Zug schon gespielt) und lässt sie von selbst weiterlaufen. */
+  function startDemo(kind) {
+    if (!G || !G.trap) return;
+    const d = trapDemo(G, kind);
+    if (!d.ucis.length) { render(); return; }
+    startPreview(d.base, d.ucis, trapDemoTitle(kind), 1, 'trap-' + kind);
+    runDemo();
+  }
+
+  /**
+   * Spielt die Vorführung im Takt weiter. Wer selbst blättert, hält sie an. Neu gezeichnet werden nur Brett und Leiste:
+   * Die Karte des Coachs bleibt stehen, damit Fokus und Leseposition erhalten bleiben.
+   */
+  function runDemo() {
+    stopDemo();
+    const pv = G && G.preview;
+    if (!isTrapDemo(pv) || pv.idx >= pv.ucis.length) return;
+    demoTimer = setTimeout(() => {
+      demoTimer = 0;
+      if (!G || G.preview !== pv || pv.idx >= pv.ucis.length) return;
+      pv.idx++;
+      const strip = $('strip'), at = Array.from(strip.querySelectorAll('button')).indexOf(document.activeElement);
+      renderBoard(true); renderPlayers(); renderControls(); renderStrip();
+      if (at >= 0) { const b = strip.querySelectorAll('button')[at]; if (b && !b.disabled) b.focus({ preventScroll: true }); else focusPanel('Coach'); }
+      const pos = shown().pos;
+      sound(pos.inCheck() ? 'check' : 'move');
+      runDemo();
+    }, 1100);
+  }
+
+  // ----- Anzeige -----
+
+  /** Karte der Fallen-Aufgabe im Coach-Reiter. */
+  function trapCard() {
+    const tr = G.trap, it = tr.item, n = T.queue.length, last = T.idx + 1 >= n;
+    const op = it.openingId, opp = sideWord(G.userSide ^ 1);
+    const stop = h('button', { type: 'button', class: 'btn btn-small btn-quiet', 'data-act': 'train-stop', 'data-fk': 'trapStop', text: t('Zurück zur Partie', 'Back to the game'), onclick: leaveTraining });
+    if (tr.state === 'done') {
+      const now = Date.now(), all = T.scope === 'op' ? trapsOf(T.op) : [];
+      const open = T.scope === 'op' ? trapQueue(all, now).length : trapsDue(now).length;
+      const hint = T.scope === 'op' && knownOpening(T.op) ? pathHint(T.op, 'trap') : null;
+      const card = h('section', { class: 'card', id: 'trapCard', 'data-state': 'done' },
+        h('div', { class: 'kicker kicker-coach', text: t('Fallen-Training', 'Trap training') }),
+        h('h2', { class: 'h2', text: t('Runde geschafft', 'Round complete') }),
+        h('p', { id: 'trapScore', 'data-clean': String(T.clean), 'data-total': String(n),
+          text: t(`${T.clean} von ${n} ${n === 1 ? 'Falle' : 'Fallen'} hast du auf Anhieb gelöst.`, `You solved ${T.clean} of ${n} ${n === 1 ? 'trap' : 'traps'} on the first try.`)
+            + (T.scope === 'op' && all.length ? ' ' + t(`Von den ${all.length} Fallen ${T.op === 'frei' ? 'der Sammlung' : 'dieser Eröffnung'} sind damit ${all.filter(trapSolved).length} auf Anhieb gelöst.`,
+              `That makes ${all.filter(trapSolved).length} of the ${all.length} traps ${T.op === 'frei' ? 'in the collection' : 'of this opening'} solved on the first try.`) : '') }),
+        h('p', { class: 'help', text: t('Auf Anhieb gelöste Fallen kommen nach einem, vier und zwölf Tagen wieder; nach vier Lösungen in Folge gelten sie als gelernt. Alles andere steht gleich wieder an.',
+          'Traps solved on the first try come back after one, four and twelve days; after four solutions in a row they count as learned. Everything else is due again right away.') }));
+      if (hint) card.appendChild(hint);
+      card.appendChild(h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn' + (hint && hint.querySelector('[data-act="path-next"]') ? '' : ' btn-primary'), 'data-act': 'train-back', 'data-fk': 'trapStop', text: t('Zurück zur Partie', 'Back to the game'), onclick: leaveTraining }),
+        open ? h('button', { type: 'button', class: 'btn', 'data-act': 'trap-more', 'data-fk': 'trapMore', text: t('Weitere Fallen', 'More traps'), onclick: () => startTraps(T.scope === 'op' ? { op: T.op } : { due: true }) }) : null));
+      return card;
+    }
+
+    const kindText = it.type === 'punish' ? t('Fehler bestrafen', 'Punish the mistake') : t('Nicht hereinfallen', 'Do not fall for it');
+    const card = h('section', { class: 'card proposal trap', id: 'trapCard', 'data-state': tr.state, 'data-trap': it.id, 'data-type': it.type, 'data-step': String(tr.step) },
+      h('div', { class: 'kicker kicker-coach', text: t(`Fallen-Training · Aufgabe ${T.idx + 1} von ${n}`, `Trap training · Exercise ${T.idx + 1} of ${n}`) }),
+      h('h2', { class: 'h2', id: 'trapName', text: loc(it.name) }),
+      h('div', { class: 'taglist' },
+        h('span', { class: 'tag', text: openingById(op).name }), h('span', { class: 'tag', text: kindText }), h('span', { class: 'tag', text: difficulty(it.level) })));
+    // die Zugfolge bis zur Aufgabe (und was danach gespielt wurde) zum Nachspielen: Antippen zeigt die Stellung
+    const line = h('div', { class: 'trap-line', id: 'trapLine' },
+      h('div', { class: 'kicker', text: t('So entsteht die Stellung', 'How the position arises') }),
+      moveButtons(0, G.sans, G.preview ? -1 : (G.view === null ? G.moves.length : G.view), (i) => { stopDemo(); setView(i); }, G.userSide));
+
+    // der Teil, der sich mit jedem Schritt ändert: Er wird nach einem Zug in den sichtbaren Bereich geholt
+    const part = h('div', { class: 'trap-state', id: 'trapState' });
+    card.appendChild(part);
+    const add = (el) => { part.appendChild(el); return el; };
+    const acts = h('div', { class: 'actions' });
+    const btn = (act, cls, text, onclick, extra) => h('button', Object.assign({ type: 'button', class: 'btn btn-small' + (cls ? ' ' + cls : ''), 'data-act': act, 'data-fk': act, text, onclick }, extra));
+    const tip = btn('trap-hint', 'btn-coach', t('Tipp', 'Hint'), hintTrap, { disabled: tr.hinted });
+    const solve = btn('trap-solution', '', t('Lösung zeigen', 'Show solution'), showTrapSolution);
+    const skip = btn('trap-next', '', last ? t('Überspringen und Runde abschließen', 'Skip and finish the round') : t('Überspringen', 'Skip'), nextTrap);
+    const next = btn('trap-next', 'btn-primary', last ? t('Runde abschließen', 'Finish round') : t('Nächste Falle', 'Next trap'), nextTrap);
+    const hintText = () => h('p', { class: 'trap-hint', id: 'trapHint' }, h('b', { text: t('Tipp: ', 'Hint: ') }), loc(it.hint));
+    const refuteBtn = () => btn('trap-refute', '', t(`Widerlegung von ${sanAfter(it.line, it.tempting)} zeigen`, `Show the refutation of ${sanAfter(it.line, it.tempting)}`), () => startDemo('refute'));
+    const tried = tr.tryUci ? sanAfter(G.moves, tr.tryUci) : '';
+    const open = ['ask', 'wrong', 'fell'].includes(tr.state);
+    // ab dem zweiten Fehlversuch an derselben Stelle bietet der Coach den Zug an
+    const offer = open && !tr.reveal && tr.tries >= 2 ? btn('trap-reveal', 'btn-coach', t('Zug zeigen', 'Show the move'), revealTrapMove) : null;
+
+    if (tr.state === 'ask') {
+      if (tr.reveal) {
+        card.classList.add('proposal-alt');
+        add(h('p', { class: 'verdict', text: t(`Der Zug ist ${sanAfter(G.moves, trapWanted(tr))}.`, `The move is ${sanAfter(G.moves, trapWanted(tr))}.`) }));
+        add(h('p', { class: 'ask', text: t('Spiele ihn auf dem Brett, damit er sich einprägt.', 'Play it on the board so that it sticks.') }));
+      } else if (it.type === 'punish' && tr.step > 0) {
+        card.classList.add('proposal-confirm');
+        add(h('p', { class: 'verdict', text: t(`Richtig: ${G.sans[G.sans.length - 2]}.`, `Correct: ${G.sans[G.sans.length - 2]}.`) }));
+        add(h('p', { class: 'ask', text: t(`${opp} hat ${G.sans[G.sans.length - 1]} geantwortet. Wie geht es weiter?`, `${opp} has replied ${G.sans[G.sans.length - 1]}. How do you continue?`) }));
+      } else {
+        add(h('p', { class: 'ask', id: 'trapAsk', text: loc(it.ask) }));
+        add(h('p', { text: tr.retry ? t(`Zweiter Anlauf: Du spielst ${sideWord(G.userSide)}. Zieh auf dem Brett.`, `Second attempt: You are ${sideWord(G.userSide)}. Make your move on the board.`)
+          : t(`Du spielst ${sideWord(G.userSide)} und bist am Zug. Zieh auf dem Brett.`, `You are ${sideWord(G.userSide)}, and it is your move. Make it on the board.`) }));
+      }
+      if (tr.hinted) add(hintText());
+      acts.appendChild(tip); if (offer) acts.appendChild(offer); acts.appendChild(solve); acts.appendChild(skip);
+    } else if (tr.state === 'checking') {
+      add(h('p', { class: 'muted thinking', text: t(`Ich prüfe ${tried}`, `I am checking ${tried}`) }));
+      acts.appendChild(skip);
+    } else if (tr.state === 'reply') {
+      card.classList.add('proposal-confirm');
+      add(h('p', { class: 'verdict', text: t(`Richtig: ${G.sans[G.sans.length - 1]}.`, `Correct: ${G.sans[G.sans.length - 1]}.`) }));
+      add(h('p', { class: 'muted thinking', text: t(`${opp} antwortet`, `${opp} is replying`) }));
+    } else if (tr.state === 'wrong') {
+      card.classList.add('proposal-warn');
+      const fb = it.type === 'avoid' ? trapFeedback(G) : null;
+      add(h('p', { class: 'verdict', text: trapWrongText(G) }));
+      if (it.type === 'punish') {
+        // nichts weiter: Der Zug ist nicht der gesuchte, mehr ist nicht belegt
+      } else if (!fb || !tr.judge || !tr.judge.rated) {
+        // ohne Ergebnis der Berechnung wird nichts über den Zug behauptet
+        card.classList.remove('proposal-warn');
+        add(h('p', { text: t('Die Falle nennt diesen Zug nicht, und die Berechnung hat kein Ergebnis geliefert. Der Versuch zählt nicht.', 'The trap does not mention this move, and the calculation did not return a result. The attempt does not count.') }));
+      } else {
+        const temptSan = sanAfter(it.line, it.tempting);
+        // Sätze, die den besseren Zug oder einen der richtigen Züge der Falle nennen, würden die Lösung verraten
+        const give = it.safe.map((u) => sanAfter(it.line, u)).filter(Boolean);
+        paragraphs(fb.text.filter((text) => text !== fb.betterText && !SOLUTION_GIVEAWAY.test(text) && !give.some((san) => text.includes(san)))).forEach((p) => add(p));
+        add(h('p', { class: 'help', text: t(`Der Kernpunkt der Aufgabe: ${temptSan} nicht zu spielen. Gesucht ist ein Zug, der auch sonst gut ist.`, `The key point of the exercise: not to play ${temptSan}. We are looking for a move that is good in every other respect as well.`) }));
+        if (fb.refutation) {
+          acts.appendChild(btn('trap-why', '', t('Widerlegung zeigen', 'Show refutation'),
+            () => startPreview(G.moves.concat([tr.tryUci]), [fb.refutation.uci], t('Die Antwort auf ', 'The reply to ') + sanAfter(G.moves, tr.tryUci), 0)));
+        }
+      }
+      add(h('p', { class: 'ask', text: t('Versuch es noch einmal.', 'Try again.') }));
+      if (tr.hinted) add(hintText());
+      acts.appendChild(tip); if (offer) acts.appendChild(offer); acts.appendChild(solve); acts.appendChild(skip);
+    } else if (tr.state === 'fell') {
+      card.classList.add('proposal-warn');
+      const temptSan = sanAfter(it.line, it.tempting);
+      add(h('p', { class: 'verdict', text: t(`${temptSan} ist genau der Zug, auf den die Falle wartet.`, `${temptSan} is exactly the move the trap is waiting for.`) }));
+      add(h('p', { id: 'trapRefute' }, t('Das Brett zeigt die Widerlegung: ', 'The board shows the refutation: '), h('b', { text: lineAfter(it.line, [it.tempting].concat(it.refute)) }), '.'));
+      add(h('p', { id: 'trapExplain', text: loc(it.explain) }));
+      add(h('p', { class: 'ask', text: t('Danach geht es zurück zur Aufgabe: Welchen Zug spielst du stattdessen?', 'After that it goes back to the task: Which move do you play instead?') }));
+      if (tr.hinted) add(hintText());
+      acts.appendChild(btn('trap-retry', 'btn-primary', t('Noch einmal versuchen', 'Try again'), () => { retryTrap(); focusPanel('Coach'); }));
+      acts.appendChild(btn('trap-refute', '', t('Widerlegung noch einmal zeigen', 'Show the refutation again'), () => startDemo('refute')));
+      if (offer) acts.appendChild(offer);
+      acts.appendChild(solve); acts.appendChild(skip);
+    } else {
+      const solved = tr.state === 'solved';
+      card.classList.add(solved ? 'proposal-confirm' : 'proposal-alt');
+      const others = it.type === 'avoid' ? it.safe.filter((u) => u !== (solved ? G.moves[tr.base] : it.safe[0])).map((u) => sanAfter(it.line, u)).filter(Boolean) : [];
+      if (!solved) {
+        const d = trapDemo(G, 'solution');
+        add(h('p', { class: 'verdict', text: t('Die Lösung: ', 'The solution: ') + lineAfter(d.base, d.ucis) + '.' }));
+      } else if (it.type === 'punish') {
+        add(h('p', { class: 'verdict', text: t('Richtig – ', 'Correct – ') + lineAfter(it.line, it.solution) + '.' }));
+      } else if (tr.alt) {
+        add(h('p', { class: 'verdict', text: t(`Auch gut: ${G.sans[tr.base]}.`, `Good as well: ${G.sans[tr.base]}.`) }));
+        add(h('p', { text: t(`Der Kernpunkt war, ${sanAfter(it.line, it.tempting)} nicht zu spielen. Die Falle selbst empfiehlt ${sanAfter(it.line, it.safe[0])}.`,
+          `The key point was not to play ${sanAfter(it.line, it.tempting)}. The trap itself recommends ${sanAfter(it.line, it.safe[0])}.`) }));
+      } else {
+        add(h('p', { class: 'verdict', text: t(`Richtig – ${G.sans[tr.base]}.`, `Correct – ${G.sans[tr.base]}.`) }));
+      }
+      add(h('p', { id: 'trapExplain', text: loc(it.explain) }));
+      if (others.length && !(solved && tr.alt)) add(h('p', { class: 'help', text: t(`Ebenfalls gut: ${others.join(', ')}.`, `Also good: ${others.join(', ')}.`) }));
+      const when = tr.outcome === 'learned' ? t('Viermal in Folge auf Anhieb gelöst – diese Falle gilt als gelernt.', 'Solved on the first try four times in a row – this trap counts as learned.')
+        : tr.first ? t('Auf Anhieb gelöst. Die Falle kommt in ein paar Tagen zur Wiederholung.', 'Solved on the first try. The trap will come back for review in a few days.')
+          : tr.hinted && tr.wrong === 0 && solved ? t('Mit Tipp gelöst – das zählt nicht als auf Anhieb. Die Falle kommt bald wieder.', 'Solved with a hint – that does not count as a first try. The trap will come back soon.')
+            : t('Weil es nicht auf Anhieb geklappt hat, kommt die Falle bald wieder.', 'Because it did not work on the first try, the trap will come back soon.');
+      add(h('p', { class: 'help', id: 'trapWhen', 'data-first': tr.first ? '1' : '0', text: when }));
+      // Lernpfad: Ist „Fallen kennen“ gerade durch diese Aufgabe geschafft, steht die Bestätigung gleich hier
+      const hint = tr.pathDone.length ? pathHint(op, 'trap', tr.pathDone) : null;
+      if (hint) add(hint);
+      if (hint && hint.querySelector('[data-act="path-next"]')) next.classList.remove('btn-primary');
+      acts.appendChild(next);
+      if (it.type === 'avoid') acts.appendChild(refuteBtn());
+      if (!solved) acts.appendChild(btn('trap-replay', '', t('Lösung noch einmal zeigen', 'Show the solution again'), () => startDemo('solution')));
+    }
+    if (open && tr.hinted && !tr.graded) add(h('p', { class: 'help', text: t('Mit Tipp zählt die Aufgabe nicht als auf Anhieb gelöst.', 'With a hint the exercise does not count as solved on the first try.') }));
+    if (G.view !== null && !G.preview && open) add(h('p', { class: 'help', text: t('Zum Ziehen zurück zur aktuellen Stellung: Schaltfläche oben oder Pfeiltaste rechts.', 'To make a move, go back to the current position: use the button above or the right arrow key.') }));
+    acts.appendChild(stop);
+    card.appendChild(acts);
+    card.appendChild(line);
+    return card;
+  }
+
+  // ----- Fallen in laufenden Partien erkennen -----
+
+  let trapIndex = null;
+  /**
+   * Fallen, deren Aufgabenstellung genau diese Stellung ist. Verglichen wird die Stellung (Figuren, Zugrecht,
+   * Rochaderechte, En-passant-Feld), nicht die Zugfolge: Zugumstellungen führen in dieselbe Falle.
+   */
+  function trapsAt(pos) {
+    if (!trapIndex) {
+      trapIndex = new Map();
+      for (const x of TRAPS) {
+        try { const key = C.replay(C.START_FEN, x.line).key(); trapIndex.set(key, (trapIndex.get(key) || []).concat([x])); } catch (err) { /* fehlerhafte Zugfolge: wird nicht erkannt */ }
+      }
+    }
+    return trapIndex.get(pos.key()) || [];
+  }
+
+  /**
+   * Dein Zug in einer normalen Partie: Stehst du in der Aufgabenstellung einer Falle und spielst den verlockenden Zug,
+   * einen der richtigen Züge oder die Widerlegung, wird das an der Partie vermerkt (G.trapsMet). Wer hineintappt,
+   * bekommt die Falle im Training sofort wieder vorgelegt. Vor dem Zug wird nichts verraten.
+   */
+  function meetTraps(pos, uci, ply) {
+    if (T || G.drill || G.puzzle || G.study || G.trap) return;
+    for (const x of trapsAt(pos)) {
+      const kind = x.type === 'avoid' ? (uci === x.tempting ? 'fell' : x.safe.includes(uci) ? 'avoided' : '') : (uci === x.solution[0] ? 'found' : '');
+      if (!kind) continue;
+      const list = G.trapsMet || (G.trapsMet = []);
+      if (list.length < 40) list.push({ ply, id: x.id, kind });
+      if (kind === 'fell') SC.Profile.trapDue(P, x.id, Date.now());
+    }
+  }
+
+  /**
+   * Plan des Coachs für eine Stellung. In der Aufgabenstellung einer Falle empfiehlt er den verlockenden Zug nicht:
+   * Die kurze eigene Berechnung hält ihn manchmal für spielbar, die geprüfte Sammlung weiß es besser. Bleibt sonst kein
+   * Kandidat übrig, steht der Plan unverändert da.
+   */
+  function planFor(ctx) {
+    const plan = Coach.buildPlan(ctx);
+    const bad = trapsAt(ctx.pos).filter((x) => x.type === 'avoid').map((x) => x.tempting);
+    if (!bad.length || !plan.candidates.some((c) => bad.includes(c.uci))) return plan;
+    const rest = plan.candidates.filter((c) => !bad.includes(c.uci));
+    if (!rest.length) return plan;
+    if (plan.candidates[0] !== rest[0]) rest[0].label = plan.candidates[0].label;
+    plan.candidates = rest;
+    if (plan.lookahead && bad.includes(plan.lookahead.ucis[0])) plan.lookahead = null;
+    return plan;
+  }
+
+  /** Vermerke aus einem gespeicherten Spielstand: nur bekannte Fallen, gültige Halbzüge und bekannte Arten. */
+  function sanitizeMet(raw, count) {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x) => x && typeof x === 'object' && Number.isInteger(x.ply) && x.ply >= 0 && x.ply < count && typeof x.id === 'string' && !!trapById(x.id) && TRAP_MET.includes(x.kind))
+      .slice(0, 40).map((x) => ({ ply: x.ply, id: x.id, kind: x.kind }));
+  }
+
+  /** Der eine Satz, um den das Urteil des Coachs ergänzt wird, wenn dein Zug zu einer bekannten Falle gehört. */
+  function trapMetText(x) {
+    const item = trapById(x.id);
+    if (!item) return '';
+    const name = loc(item.name);
+    return x.kind === 'fell' ? t(`Das ist die bekannte Falle „${name}“ – im Training unter „Fallen“ kannst du sie üben.`, `That is the well-known trap “${name}” – you can practice it in the Training tab under “Traps”.`)
+      : x.kind === 'found' ? t(`Stark: Das ist die Widerlegung aus der Falle „${name}“.`, `Strong: That is the refutation from the trap “${name}”.`)
+        : t(`Gut aufgepasst: Hier lauert die Falle „${name}“ – du bist nicht hineingetappt.`, `Well spotted: The trap “${name}” lurks here – you did not fall for it.`);
+  }
+
+  /**
+   * Hinweis in der Karte „Dein Zug“. `fb`: das Urteil über den Zug. Hält die kurze Berechnung den verlockenden Zug für
+   * gut, sagt der Hinweis offen, dass die geprüfte Sammlung es besser weiß, und nennt die Widerlegung.
+   */
+  function trapMetNote(x, fb) {
+    const text = trapMetText(x), item = trapById(x.id);
+    if (!text) return null;
+    const clash = x.kind === 'fell' && fb && !fb.pending && ['book', 'best', 'good'].includes(fb.quality);
+    return h('div', { class: 'alert ' + (x.kind === 'fell' ? 'alert-info' : 'alert-good'), role: 'note', 'data-note': 'trap', 'data-trap': x.id, 'data-kind': x.kind },
+      h('div', null, h('p', { text }),
+        clash ? h('p', { 'data-note': 'trap-clash', text: t(`Meine kurze Berechnung übersieht das hier. Die bekannte Widerlegung: ${lineAfter(item.line, [item.tempting].concat(item.refute))}.`,
+          `My short calculation misses this here. The known refutation: ${lineAfter(item.line, [item.tempting].concat(item.refute))}.`) }) : null,
+        x.kind === 'fell' ? h('button', { type: 'button', class: 'linkbtn', 'data-act': 'trap-practice', text: t('Diese Falle jetzt üben', 'Practice this trap now'), onclick: () => startTraps({ ids: [x.id] }) }) : null));
+  }
+
+  /** Liste der Fallen, die in dieser Partie vorkamen (für die Karte nach der Partie); null, wenn es keine gab. */
+  function trapsMetBlock() {
+    const list = (G.trapsMet || []).filter((x) => trapById(x.id) && G.sans[x.ply]);
+    if (!list.length) return null;
+    const what = (x) => (x.kind === 'fell' ? t('hineingetappt', 'you fell for it') : x.kind === 'found' ? t('Widerlegung gefunden', 'refutation found') : t('nicht hineingetappt', 'you did not fall for it'));
+    return h('div', { id: 'overTraps' },
+      h('div', { class: 'h3', text: t('Fallen in dieser Partie', 'Traps in this game') }),
+      h('ul', { class: 'branches' }, list.map((x) => h('li', { class: 'branch', 'data-trap': x.id, 'data-kind': x.kind },
+        h('b', { text: Coach.moveLabel(x.ply, G.sans[x.ply]) }), ` – ${loc(trapById(x.id).name)}: ${what(x)}.`,
+        h('button', { type: 'button', class: 'linkbtn', 'data-act': 'trap-practice', 'aria-label': t(`Falle „${loc(trapById(x.id).name)}“ üben`, `Practice the trap “${loc(trapById(x.id).name)}”`), text: t('üben', 'practice'), onclick: () => startTraps({ ids: [x.id] }) })))));
+  }
+
   // ---------- Lernpfad ----------
   // Die Stufen und ihre Regeln stehen in path.js; hier werden sie angezeigt und gestartet.
 
@@ -2247,7 +2893,7 @@
   }
 
   /** Die Titel aller Stufen als Aufzählung (für Hilfetexte). */
-  const pathTitles = () => Path.STAGES.filter((st) => st.available === undefined || st.available === true).map((st) => loc(st.title)).join(' → ');
+  const pathTitles = () => Path.STAGES.filter((st) => st.available !== false).map((st) => loc(st.title)).join(' → ');
 
   /**
    * Läuft das, was diese (noch offene) Stufe verlangt, gerade schon? Dann führt die Schaltfläche dorthin, statt neu zu
@@ -2255,7 +2901,10 @@
    */
   function stageRunning(opId, stage) {
     const a = stage.action;
-    if (!a || !G || G.opening.id !== opId || stage.state === 'done') return '';
+    if (!a || !G || stage.state === 'done') return '';
+    // eine Runde Fallen-Training gehört zu der Eröffnung, für die sie gestartet wurde (die Aufgabe selbst wechselt)
+    if (a.kind === 'traps') return T && T.kind === 'trap' && !T.done && T.scope === 'op' && T.op === opId ? 'Coach' : '';
+    if (G.opening.id !== opId) return '';
     if (a.kind === 'preview') return G.preview && G.preview.kind === 'main' ? 'Plan' : '';
     if (a.kind === 'drill') return G.drill && G.drill.state !== 'done' && !!G.drill.vary === !!a.vary ? 'Coach' : '';
     if (a.kind === 'game') return !T && G.status !== 'over' && (a.loyalty || []).includes(loyaltyOf(G)) ? 'Coach' : '';
@@ -2267,6 +2916,7 @@
     preview: (opId) => studyOpening(opId),
     drill: (opId, a) => { startDrill(opId, !!a.vary); focusPanel('Coach'); },
     game: (opId, a) => startPathGame(opId, a.loyalty),
+    traps: (opId) => startTraps({ op: opId }),
   };
   /** Setzt den Fokus in den gezeigten Reiter: Die Schaltfläche, die hierher geführt hat, gibt es danach nicht mehr. */
   function focusPanel(name) {
@@ -2468,6 +3118,7 @@
     if (T) {
       const doing = T.kind === 'puzzle' ? t('Du bist im Fehlertraining.', 'You are in mistake training.')
         : T.kind === 'study' ? t(`Du siehst dir gerade an: ${G.opening.name}.`, `You are looking at: ${G.opening.name}.`)
+          : T.kind === 'trap' ? t('Du bist im Fallen-Training.', 'You are in trap training.')
           : t(`Du übst gerade: ${G.opening.name}.`, `You are practicing: ${G.opening.name}.`);
       panel.appendChild(h('section', { class: 'card' },
         h('div', { class: 'kicker kicker-coach', text: t('Training läuft', 'Training in progress') }),
@@ -2511,7 +3162,28 @@
         h('button', { type: 'button', class: 'btn btn-small', id: 'btnDrillMain', text: t('Hauptvariante üben', 'Practice main line'), onclick: () => startDrill(trainOp, false) }),
         h('button', { type: 'button', class: 'btn btn-small', id: 'btnDrillVary', text: t('Mit Abweichungen üben', 'Practice with deviations'), onclick: () => startDrill(trainOp, true) }))));
 
-    // 3. Aus Fehlern lernen
+    // 3. Fallen der gewählten Eröffnung
+    if (TRAPS.length) {
+      const now = Date.now(), mine = trapsOf(trainOp), n = mine.length;
+      const solved = mine.filter(trapSolved).length, dueHere = mine.filter((x) => trapSolved(x) && SC.Profile.trapIsDue(P, x.id, now)).length, dueAll = trapsDue(now).length;
+      const running = !!T && T.kind === 'trap' && !T.done;
+      panel.appendChild(h('section', { class: 'card', id: 'trapsCard', 'data-op': trainOp, 'data-total': String(n), 'data-solved': String(solved), 'data-due': String(dueAll) },
+        h('div', { class: 'kicker', text: t('Fallen', 'Traps') }),
+        h('p', { id: 'trapsInfo', text: (n
+          ? t(`${n} ${n === 1 ? 'Falle' : 'Fallen'} in dieser Eröffnung, ${solved} auf Anhieb gelöst`, `${n} ${n === 1 ? 'trap' : 'traps'} in this opening, ${solved} solved on the first try`)
+            + (dueHere ? t(`, ${dueHere} zur Wiederholung fällig`, `, ${dueHere} due for review`) : '') + '.'
+          : t('Zu dieser Eröffnung gibt es noch keine Fallen.', 'There are no traps for this opening yet.'))
+          + ' ' + t('Typische Fallen als Aufgaben: Erkenne den verlockenden Fehler – oder bestrafe den des Gegners.', 'Typical traps as exercises: Spot the tempting mistake – or punish the one your opponent makes.') }),
+        h('p', { class: 'help', id: 'trapsDueInfo', text: dueAll
+          ? t(`Über alle Eröffnungen ${dueAll === 1 ? 'steht 1 Falle' : `stehen ${dueAll} Fallen`} zur Wiederholung an.`, `Across all openings ${dueAll === 1 ? '1 trap is' : `${dueAll} traps are`} due for review.`)
+          : t('Über alle Eröffnungen steht gerade keine Falle zur Wiederholung an.', 'Across all openings no trap is due for review right now.') }),
+        h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'btn btn-small', id: 'btnTraps', disabled: !n, text: running && T.scope === 'op' && T.op === trainOp ? t('Fallen weiter üben', 'Continue practicing traps') : t('Fallen üben', 'Practice traps'),
+            onclick: () => { if (T && T.kind === 'trap' && !T.done && T.scope === 'op' && T.op === trainOp) { selectTab('Coach'); focusPanel('Coach'); } else startTraps({ op: trainOp }); } }),
+          h('button', { type: 'button', class: 'btn btn-small btn-quiet', id: 'btnTrapsDue', disabled: !dueAll, text: t('Alle fälligen Fallen', 'All traps due'), onclick: () => startTraps({ due: true }) }))));
+    }
+
+    // 4. Aus Fehlern lernen
     const open = SC.Profile.due(P, Date.now()).length, all = P.bank.length;
     const bankCard = h('section', { class: 'card', id: 'bankCard' }, h('div', { class: 'kicker', text: t('Aus Fehlern lernen', 'Learn from mistakes') }));
     if (!all) {
@@ -2527,7 +3199,7 @@
     }
     panel.appendChild(bankCard);
 
-    // 4. Fortschritt
+    // 5. Fortschritt
     const st = SC.Profile.stats(P);
     const prog = h('section', { class: 'card', id: 'progressCard' }, h('div', { class: 'kicker', text: t('Fortschritt', 'Progress') }));
     if (!st.n) {
@@ -2732,14 +3404,19 @@
   /**
    * Überträgt eine Partie in die eingestellte Sprache: Eröffnung und Buch, Notation und alle Coach-Texte, die sich
    * ohne Rechenkern neu erzeugen lassen (Antworten des Computers, Urteile über Buchzüge, Pläne). Urteile, die auf
-   * einer Berechnung beruhen, behalten ihren Text; nur Zugangaben und Titel werden dort erneuert.
+   * einer Berechnung beruhen, werden neu gefasst, solange Analyse und Bewertung noch im Arbeitsspeicher liegen
+   * (g.an, g.judged). Sonst – etwa nach dem Neuladen – behalten sie ihre Begründung in der Sprache, in der sie
+   * berechnet wurde (fb.lang; die Karte „Dein Zug“ weist darauf hin); nur Zugangaben und Titel werden dort erneuert.
    * `std`: Urteile, deren Titel vor dem Wechsel die übliche Bezeichnung ihrer Bewertung war.
    */
   function relocalizeGame(g, std) {
     g.opening = openingById(g.opening.id);
     g.book = SC.Book.forOpening(g.opening);
     g.sans = g.sanEn.map((san) => C.sanDe(san));
-    g.preview = null;
+    // eine laufende Vorführung im Fallen-Training bleibt stehen und bekommt ihren Titel in der neuen Sprache
+    const demo = g.trap && isTrapDemo(g.preview) ? g.preview : null;
+    g.preview = demo;
+    if (demo) demo.title = trapDemoTitle(demo.kind === 'trap-refute' ? 'refute' : 'solution');
     const sw = g.switches || [];
     // Strategiewechsel: Welche Eröffnung galt, nachdem `n` Wechsel passiert waren?
     const ids = sw.map((x) => x.from).concat([g.opening.id]);
@@ -2750,10 +3427,10 @@
     // Plan, Drohung und Chance einer Stellung, in der der Lernende am Zug ist (wie in beginUserTurn)
     const replan = (ply) => {
       const turn = g.turns[ply];
-      if (!turn || !turn.plan || g.drill || g.puzzle) return;
+      if (!turn || !turn.plan || g.drill || g.puzzle || g.trap) return;
       const st = stage(sw.filter((x) => x.ply < ply).length + (turn.switched ? 1 : 0));
       const an = g.an[ply] || null;
-      const plan = Coach.buildPlan({ pos, book: st.book, analysis: an, userSide: g.userSide, ply, opening: st.opening });
+      const plan = planFor({ pos, book: st.book, analysis: an, userSide: g.userSide, ply, opening: st.opening });
       if (ply === g.moves.length || plan.source !== 'pending') turn.plan = plan;
       else for (const c of turn.plan.candidates || []) c.sanDe = sanOf(pos, c.uci) || c.sanDe; // Analyse nicht mehr da: wenigstens die Notation
       if (!an) return;
@@ -2789,7 +3466,13 @@
           const fresh = Coach.judgeMove({ pos, move: m, entry, bookEntries: st.book.lookup(pos), userSide: g.userSide, ply: i, opening: st.opening });
           if (fb.switched) fresh.switched = fb.switched;
           g.fb[i] = fresh;
+        } else if (fb && !fb.pending && g.an[i] && g.judged && g.judged[i] && g.judged[i].uci === uci) {
+          // berechnetes Urteil, dessen Analyse noch im Arbeitsspeicher liegt: in der neuen Sprache neu fassen wie in userMove
+          g.fb[i] = Coach.judgeMove({ pos, move: m, entry: null, bookEntries: st.book ? st.book.lookup(pos) : [], analysis: g.an[i], played: g.judged[i].played, userSide: g.userSide, ply: i, opening: st.opening });
+          g.fb[i].lang = I18n.lang;
         } else if (fb) {
+          // ohne Analyse (z. B. nach dem Neuladen) bleibt die Begründung, wie sie ist (fb.lang nennt ihre Sprache, die Karte
+          // „Dein Zug“ sagt es dazu); Zugangaben und Titel folgen der Sprache
           fb.sanDe = g.sans[i]; fb.label = Coach.moveLabel(i, g.sans[i]);
           if (fb.pending) fb.title = t('Wird bewertet', 'Being evaluated');
           else if (std.has(fb)) fb.title = Coach.QUALITY[fb.quality].label;
@@ -3139,6 +3822,8 @@
           `In the “Training” tab every opening guides you step by step: ${pathTitles()}. “Next” starts the right activity each time and keeps track of what you have completed. The order is a recommendation – you can take steps out of order.`)),
         h('li', null, h('b', { text: t('Eröffnung üben: ', 'Opening practice: ') }), t('Du spielst die Züge einer Eröffnung aus dem Gedächtnis, der Computer antwortet nach Buch. Nach einem Fehlversuch gibt es einen Hinweis, nach dem zweiten zeigt der Coach den Zug. Gezählt werden nur Züge, die du ohne Hilfe gewusst hast.',
           'You play the moves of an opening from memory, and the computer replies from the book. After one failed attempt you get a hint, after the second the coach shows the move. Only moves you knew without help are counted.')),
+        h('li', null, h('b', { text: t('Fallen: ', 'Traps: ') }), t('Zu jeder Eröffnung gibt es typische Fallen als Aufgaben. Mal sollst du einen verlockenden Zug nicht spielen – tust du es doch, zeigt das Brett die Widerlegung –, mal den Fehler des Gegners bestrafen. Als gelöst „auf Anhieb“ zählt nur, was ohne Fehlversuch und ohne Tipp gelingt. Tappst du in einer Partie in eine dieser Fallen, sagt es der Coach nach dem Zug und legt sie dir im Training wieder vor.',
+          'For every opening there are typical traps as exercises. Sometimes you are to avoid a tempting move – if you play it anyway, the board shows the refutation – and sometimes you are to punish a mistake of your opponent. Only what works without a wrong attempt and without a hint counts as solved “on the first try”. If you fall for one of these traps in a game, the coach says so after the move and brings it back in training.')),
         h('li', null, h('b', { text: t('Aus Fehlern lernen: ', 'Learn from mistakes: ') }), t('Fehler und grobe Fehler aus deinen Partien werden gesammelt. Im Fehlertraining bekommst du die Stellung noch einmal und suchst den besseren Zug. Gelöste Aufgaben kommen nach einem, vier und zwölf Tagen wieder; nach vier richtigen Lösungen in Folge gelten sie als gelernt.',
           'Mistakes and blunders from your games are collected. In mistake training you get the position once more and look for the better move. Solved exercises come back after one, four and twelve days; after four correct solutions in a row they count as learned.')),
         h('li', null, h('b', { text: t('Fortschritt: ', 'Progress: ') }), t('Bilanz, Genauigkeit und Buchtiefe je Eröffnung. Alles bleibt auf diesem Gerät gespeichert.', 'Record, accuracy and book depth for each opening. Everything stays stored on this device.')),
@@ -3194,7 +3879,17 @@
     W = { first: !!opts.first, origin: opts.origin || '', draft: opts.draft || null, step: 'ask', answers: Object.assign({}, opts.first ? null : S.about), incomplete: false, next: null, drawn: '' };
     drawWelcome();
     d.addEventListener('close', welcomeClosed, { once: true });
+    d.addEventListener('cancel', welcomeCancelled); // dieselbe Funktion: wird nur einmal angemeldet
     showDialog(d);
+  }
+
+  /**
+   * Escape: Der Einstieg wird sofort geschlossen und als gezeigt gemerkt. Das close-Ereignis des Dialogs käme erst
+   * einen Augenblick später – bis dahin gälte der Einstieg noch als offen.
+   */
+  function welcomeCancelled(e) {
+    e.preventDefault();
+    closeWelcome();
   }
 
   /** Schließen auf jedem Weg (Escape, Kreuz, Überspringen, Übernehmen): Der Einstieg gilt als gezeigt. */
@@ -3396,6 +4091,8 @@
     if (window.ResizeObserver) new ResizeObserver(layout).observe($('paneBoard'));
 
     P = SC.Profile.sanitize(stored && stored.profile);
+    // Einträge zu Fallen, die es in dieser Fassung nicht (mehr) gibt, fallen weg
+    if (TRAPS.length) SC.Profile.pruneTraps(P, TRAPS.map((x) => x.id));
     applyTheme(); applySplit();
     if (!stored || !stored.game || !restoreGame(stored)) newGame();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
@@ -3408,7 +4105,9 @@
     /** Liefert die eingestellte Sprache; mit Angabe ('de' | 'en') wird sie vorher gewechselt. */
     language: (lang) => { if (lang) setLanguage(lang); return I18n.lang; },
     state: () => Object.assign(snapshot(), {
-      training: T ? { kind: T.kind, moves: G.moves.slice(), status: G.status, state: (G.puzzle || G.drill || {}).state || '' } : null,
+      training: T ? Object.assign({ kind: T.kind, moves: G.moves.slice(), status: G.status, state: (G.puzzle || G.drill || G.trap || {}).state || '' },
+        // Fallen-Training: Kennung der Aufgabe, Stand in der Lösung, Runde
+        G.trap ? { trap: G.trap.item.id, step: G.trap.step, queue: T.queue.slice(), idx: T.idx, preview: G.preview ? G.preview.idx : -1 } : null) : null,
       /** die offene Frage des „Vorausdenkens“ (Art und Zustand) oder null */
       quiz: G && G.quiz ? { kind: G.quiz.kind, state: G.quiz.state } : null,
     }),

@@ -31,6 +31,8 @@ const state = (p) => p.evaluate(() => window.SchachCoach.state());
   await p.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await p.mouse.down();
   await p.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 }); await p.mouse.up();
   await p.waitForSelector('.promo:not([hidden])');
+  // die Auswahl nimmt Tasten erst an, wenn sie den Fokus hat (das Brett richtet beides einen Augenblick nach dem Einblenden ein)
+  await p.waitForFunction(() => !!document.activeElement && document.activeElement.classList.contains('promo-btn'));
   await p.keyboard.press('Escape');
   s = await state(p);
   check('Abbruch der Umwandlung lässt den Zug offen', s.game.moves.length === 8 && !!(await p.$('.board.interactive')));

@@ -9,7 +9,11 @@
  *   path[id][key]  Zahlen je Eröffnung für den Lernpfad, z. B. idea = wie weit die Hauptvariante durchgespielt wurde
  *   predict        „Vorausdenken“: beantwortete Fragen (n) und richtige Antworten (ok), getrennt nach reply („Was
  *                  antwortet der Gegner?“) und plan („Welcher Plan passt jetzt?“); log: die letzten Antworten als
- *                  Folge aus '1' (richtig) und '0' (falsch), die jüngste zuletzt */
+ *                  Folge aus '1' (richtig) und '0' (falsch), die jüngste zuletzt
+ *   traps[id]      Fallen-Training (traps.js): seen = wie oft die Aufgabe bearbeitet wurde, ok = davon auf Anhieb gelöst,
+ *                  streak = richtige Lösungen in Folge (bestimmt den Abstand bis zur Wiederholung), t = zuletzt
+ *                  bearbeitet, due = nächste Wiederholung. Welche Kennungen es gibt, weiß nur traps.js: Unbekannte
+ *                  Einträge bleiben beim Laden stehen (begrenzt) und werden mit pruneTraps() entfernt. */
 (function (root) {
   'use strict';
   const SC = root.SC = root.SC || {};
@@ -26,9 +30,11 @@
   const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   /** Vorausdenken: Arten von Fragen, Länge des Verlaufs und Größe eines Abschnitts der Verlaufslinie. */
   const PREDICT_KINDS = ['reply', 'plan'], MAX_LOG = 60, LOG_BLOCK = 6, MAX_COUNT = 1e6;
+  /** Fallen-Training: Kennung einer Falle und Obergrenze für die Zahl der Einträge. */
+  const TRAP_ID = /^[a-z0-9][a-z0-9-]{0,59}$/, MAX_TRAPS = 300, MAX_STREAK = 9;
 
   function emptyPredict() { return { reply: { n: 0, ok: 0 }, plan: { n: 0, ok: 0 }, log: '' }; }
-  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {}, predict: emptyPredict() }; }
+  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {}, predict: emptyPredict(), traps: {} }; }
 
   const int = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : dflt);
   const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
@@ -95,6 +101,17 @@
         p.predict[kind] = { n, ok: Math.min(n, int(c.ok, 0, MAX_COUNT, 0)) };
       }
       if (typeof pr.log === 'string') p.predict.log = pr.log.replace(/[^01]/g, '').slice(-MAX_LOG);
+    }
+    if (raw.traps && typeof raw.traps === 'object' && !Array.isArray(raw.traps)) {
+      let count = 0;
+      for (const id of Object.keys(raw.traps)) {
+        const e = raw.traps[id];
+        if (!TRAP_ID.test(id) || !e || typeof e !== 'object' || Array.isArray(e)) continue;
+        if (count >= MAX_TRAPS) break;
+        const seen = int(e.seen, 0, MAX_COUNT, 0), ok = Math.min(seen, int(e.ok, 0, MAX_COUNT, 0));
+        p.traps[id] = { seen, ok, streak: Math.min(ok, int(e.streak, 0, MAX_STREAK, 0)), t: int(e.t, 0, 1e14, 0), due: int(e.due, 0, 1e14, 0) };
+        count++;
+      }
     }
     return p;
   }
@@ -221,6 +238,71 @@
     return { n: reply.n + plan.n, ok: reply.ok + plan.ok, reply, plan, series };
   }
 
+  // ---------- Fallen-Training ----------
+
+  /** Stand einer Falle ({ seen, ok, streak, t, due }) oder null, wenn sie noch nie vorkam. */
+  function trapEntry(p, id) {
+    const all = p && p.traps && typeof p.traps === 'object' && !Array.isArray(p.traps) ? p.traps : null;
+    const e = all && typeof id === 'string' && has(all, id) ? all[id] : null;
+    return e && typeof e === 'object' ? e : null;
+  }
+  /** Eintrag zum Verändern; legt ihn bei Bedarf an. null bei unzulässiger Kennung oder voller Liste. */
+  function trapSlot(p, id) {
+    if (!p || typeof p !== 'object' || typeof id !== 'string' || !TRAP_ID.test(id)) return null;
+    if (!p.traps || typeof p.traps !== 'object' || Array.isArray(p.traps)) p.traps = {};
+    const old = trapEntry(p, id);
+    if (old) {
+      old.seen = int(old.seen, 0, MAX_COUNT, 0); old.ok = Math.min(old.seen, int(old.ok, 0, MAX_COUNT, 0));
+      old.streak = Math.min(old.ok, int(old.streak, 0, MAX_STREAK, 0));
+      return old;
+    }
+    if (Object.keys(p.traps).length >= MAX_TRAPS) return null;
+    return (p.traps[id] = { seen: 0, ok: 0, streak: 0, t: 0, due: 0 });
+  }
+
+  /**
+   * Trägt eine bearbeitete Fallen-Aufgabe ein. `firstTry`: auf Anhieb gelöst (kein Fehlversuch, kein Tipp, keine gezeigte
+   * Lösung). Die Wiederholung folgt denselben Abständen wie das Fehlertraining (INTERVALS). Liefert 'later' (kommt in
+   * ein paar Tagen wieder), 'learned' (viermal in Folge auf Anhieb: keine Wiederholung mehr), 'again' (nicht auf Anhieb:
+   * sofort wieder fällig) oder '' (nicht eingetragen).
+   */
+  function trapResult(p, id, firstTry, now) {
+    const e = trapSlot(p, id);
+    if (!e) return '';
+    now = int(now, 0, 1e14, 0);
+    e.seen = Math.min(MAX_COUNT, e.seen + 1); e.t = now;
+    if (!firstTry) { e.streak = 0; e.due = now; return 'again'; }
+    e.ok = Math.min(e.seen, e.ok + 1);
+    e.streak = Math.min(MAX_STREAK, e.streak + 1);
+    if (e.streak > INTERVALS.length) { e.due = 0; return 'learned'; }
+    e.due = now + INTERVALS[e.streak - 1];
+    return 'later';
+  }
+
+  /** In einer Partie in die Falle getappt: Sie ist sofort (wieder) fällig, die Folge richtiger Lösungen beginnt neu. */
+  function trapDue(p, id, now) {
+    const e = trapSlot(p, id);
+    if (!e) return false;
+    e.streak = 0; e.due = e.t = int(now, 0, 1e14, 0);
+    return true;
+  }
+
+  /** Steht die Falle zur Wiederholung an? Nur Fallen, die schon vorkamen und nicht als gelernt gelten. */
+  function trapIsDue(p, id, now) {
+    const e = trapEntry(p, id);
+    return !!e && !(e.streak > INTERVALS.length) && !(e.due > now);
+  }
+  /** Wurde die Falle schon einmal auf Anhieb gelöst? */
+  function trapSolved(p, id) { const e = trapEntry(p, id); return !!e && e.ok > 0; }
+
+  /** Entfernt Einträge zu Fallen, die es nicht (mehr) gibt. `known`: Liste der gültigen Kennungen. Liefert die Anzahl. */
+  function pruneTraps(p, known) {
+    if (!p || !p.traps || typeof p.traps !== 'object' || !Array.isArray(known)) return 0;
+    let n = 0;
+    for (const id of Object.keys(p.traps)) if (!known.includes(id)) { delete p.traps[id]; n++; }
+    return n;
+  }
+
   const mean = (list) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null);
 
   function stats(p) {
@@ -242,6 +324,7 @@
 
   SC.Profile = {
     empty, sanitize, recordGame, addMistake, removeMistake, due, grade, drillResult, fact, setFact, stats, predictAnswer, predictStats,
+    trapEntry, trapResult, trapDue, trapIsDue, trapSolved, pruneTraps,
     INTERVALS, DAY,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = SC.Profile;
