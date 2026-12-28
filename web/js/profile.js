@@ -1,5 +1,12 @@
-/* Schachcoach – Lernstand: Partiearchiv, Fehlersammlung mit Wiederholungsplan, Ergebnisse der Eröffnungsübungen.
- * Reine Funktionen ohne Speicherzugriff; app.js legt das Ergebnis lokal ab. Alle Eingaben werden geprüft. */
+/* Schachcoach – Lernstand: Partiearchiv, Fehlersammlung mit Wiederholungsplan, Ergebnisse der Eröffnungsübungen,
+ * Tatsachen für den Lernpfad (path.js).
+ * Reine Funktionen ohne Speicherzugriff; app.js legt das Ergebnis lokal ab. Alle Eingaben werden geprüft.
+ *
+ * Felder, die später hinzugekommen sind (ältere Lernstände laden ohne sie, die Werte sind dann leer bzw. 0):
+ *   games[].loy    Eröffnungstreue des Computers in dieser Partie: 'high' | 'mid' | 'low' | '' (unbekannt)
+ *   drills[id]     runsMain/bestMain und runsVary/bestVary: Durchgänge und Bestwert getrennt nach „Hauptvariante“ und
+ *                  „mit Abweichungen“; runs/best zählen weiterhin alles zusammen
+ *   path[id][key]  Zahlen je Eröffnung für den Lernpfad, z. B. idea = wie weit die Hauptvariante durchgespielt wurde */
 (function (root) {
   'use strict';
   const SC = root.SC = root.SC || {};
@@ -9,8 +16,13 @@
   /** Abstand bis zur nächsten Wiederholung nach der 1., 2., 3. richtigen Lösung; danach gilt die Aufgabe als gelernt. */
   const INTERVALS = [1 * DAY, 4 * DAY, 12 * DAY];
   const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+  const LOYALTIES = ['high', 'mid', 'low'];
+  /** Lernpfad: Kennung einer Eröffnung, Name einer Tatsache, Obergrenzen. */
+  const OP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, FACT_KEY = /^[a-z][A-Za-z0-9]{0,19}$/;
+  const MAX_PATHS = 60, MAX_FACTS = 16, MAX_FACT = 1e14;
+  const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
-  function empty() { return { v: 1, games: [], bank: [], drills: {} }; }
+  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {} }; }
 
   const int = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : dflt);
   const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
@@ -26,6 +38,7 @@
           id: str(g.id, 40), t: int(g.t, 0, 1e14, 0), op: str(g.op, 40), side: g.side === 1 ? 1 : 0,
           level: int(g.level, 1, 6, 1), res: g.res, acc: g.acc === null ? null : int(g.acc, 0, 100, null),
           n: int(g.n, 0, 400, 0), book: int(g.book, 0, 400, 0), mis: int(g.mis, 0, 400, 0), bl: int(g.bl, 0, 400, 0),
+          loy: LOYALTIES.includes(g.loy) ? g.loy : '',
         });
       }
     }
@@ -48,7 +61,23 @@
         p.drills[str(k, 40)] = {
           runs: int(d.runs, 0, 1e6, 0), known: int(d.known, 0, 400, 0), total: int(d.total, 0, 400, 0),
           best: int(d.best, 0, 100, 0), t: int(d.t, 0, 1e14, 0),
+          runsMain: int(d.runsMain, 0, 1e6, 0), bestMain: int(d.bestMain, 0, 100, 0),
+          runsVary: int(d.runsVary, 0, 1e6, 0), bestVary: int(d.bestVary, 0, 100, 0),
         };
+      }
+    }
+    if (raw.path && typeof raw.path === 'object' && !Array.isArray(raw.path)) {
+      for (const id of Object.keys(raw.path)) {
+        const src = raw.path[id];
+        if (!OP_ID.test(id) || !src || typeof src !== 'object' || Array.isArray(src)) continue;
+        if (Object.keys(p.path).length >= MAX_PATHS) break;
+        const facts = {};
+        for (const key of Object.keys(src)) {
+          if (!FACT_KEY.test(key) || !Number.isFinite(src[key])) continue;
+          if (Object.keys(facts).length >= MAX_FACTS) break;
+          facts[key] = int(src[key], 0, MAX_FACT, 0);
+        }
+        if (Object.keys(facts).length) p.path[id] = facts;
       }
     }
     return p;
@@ -98,11 +127,47 @@
     return 'later';
   }
 
-  function drillResult(p, opId, known, total, now) {
-    const d = p.drills[opId] || (p.drills[opId] = { runs: 0, known: 0, total: 0, best: 0, t: 0 });
+  /**
+   * Trägt einen Übungsdurchgang ein. `vary`: false = Hauptvariante, true = mit Abweichungen; ohne Angabe zählt der
+   * Durchgang nur in der Gesamtwertung (so riefen ältere Fassungen diese Funktion auf).
+   */
+  function drillResult(p, opId, known, total, now, vary) {
+    const d = p.drills[opId] || (p.drills[opId] = { runs: 0, known: 0, total: 0, best: 0, t: 0, runsMain: 0, bestMain: 0, runsVary: 0, bestVary: 0 });
+    const score = total ? Math.round((known / total) * 100) : 0;
     d.runs += 1; d.known = known; d.total = total; d.t = now;
-    d.best = Math.max(d.best, total ? Math.round((known / total) * 100) : 0);
+    d.best = Math.max(d.best, score);
+    if (vary === true) { d.runsVary = (d.runsVary || 0) + 1; d.bestVary = Math.max(d.bestVary || 0, score); }
+    else if (vary === false) { d.runsMain = (d.runsMain || 0) + 1; d.bestMain = Math.max(d.bestMain || 0, score); }
     return p;
+  }
+
+  /** Lernpfad: gespeicherte Zahl zu einer Eröffnung (0, wenn es sie nicht gibt). */
+  function fact(p, opId, key) {
+    const facts = p && p.path && typeof opId === 'string' && has(p.path, opId) ? p.path[opId] : null;
+    return facts && typeof key === 'string' && has(facts, key) && Number.isFinite(facts[key]) ? facts[key] : 0;
+  }
+
+  /**
+   * Lernpfad: hält eine Zahl zu einer Eröffnung fest. mode 'max' (Vorgabe): nur ein höherer Wert ersetzt den alten;
+   * 'set': ersetzen; 'add': dazuzählen. Unzulässige Kennungen, Namen oder Werte werden abgelehnt.
+   * Liefert true, wenn sich der gespeicherte Wert geändert hat.
+   */
+  function setFact(p, opId, key, value, mode) {
+    if (!p || typeof p !== 'object' || typeof opId !== 'string' || !OP_ID.test(opId)) return false;
+    if (typeof key !== 'string' || !FACT_KEY.test(key) || !Number.isFinite(value)) return false;
+    if (!p.path || typeof p.path !== 'object' || Array.isArray(p.path)) p.path = {};
+    const known = has(p.path, opId) && p.path[opId] && typeof p.path[opId] === 'object';
+    if (!known && Object.keys(p.path).length >= MAX_PATHS) return false;
+    const facts = known ? p.path[opId] : {};
+    const exists = has(facts, key);
+    if (!exists && Object.keys(facts).length >= MAX_FACTS) return false;
+    const old = exists && Number.isFinite(facts[key]) ? facts[key] : 0;
+    const v = int(mode === 'add' ? old + value : mode === 'set' ? value : Math.max(old, value), 0, MAX_FACT, 0);
+    if (exists && v === old) return false;
+    if (!exists && v === 0 && mode !== 'set') return false;
+    facts[key] = v;
+    p.path[opId] = facts;
+    return true;
   }
 
   const mean = (list) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null);
@@ -124,6 +189,6 @@
     });
   }
 
-  SC.Profile = { empty, sanitize, recordGame, addMistake, removeMistake, due, grade, drillResult, stats, INTERVALS, DAY };
+  SC.Profile = { empty, sanitize, recordGame, addMistake, removeMistake, due, grade, drillResult, fact, setFact, stats, INTERVALS, DAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = SC.Profile;
 })(typeof self !== 'undefined' ? self : globalThis);

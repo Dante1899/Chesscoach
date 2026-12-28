@@ -578,3 +578,39 @@ button { font: inherit; color: inherit; }
 .alert-info { background: var(--accent-soft); border-left-color: var(--accent); }
 .step-static { cursor: default; }
 .step-static:hover { border-color: var(--line); }
+
+/* Lernpfad: Stufen im Reiter „Training“, kompakter Hinweis an anderen Stellen */
+.path { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.path-step {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: start;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.path-mark {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 13px/1 var(--font-ui); font-variant-numeric: tabular-nums;
+  background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line);
+}
+.path-done .path-mark { background: var(--good-soft); color: var(--good); border-color: var(--good); }
+.path-next { border-color: var(--coach); background: var(--coach-soft); }
+.path-next .path-mark { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.path-body { min-width: 0; }
+.path-head { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; min-height: 26px; }
+.path-title { font-weight: 700; font-size: 16px; line-height: 1.3; }
+.path-open .path-title, .path-locked .path-title { color: var(--ink-2); }
+.path-state { margin-left: auto; white-space: nowrap; }
+.path-done .path-state { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.path-next .path-state { background: var(--surface); border-color: var(--coach); }
+.path-step p.path-text { font-size: 15px; line-height: 1.45; margin: 3px 0 0; color: var(--ink-2); }
+.path-next p.path-text { color: var(--ink); }
+.path-step p.path-detail { margin: 3px 0 0; }
+.path-step p.path-detail:empty { display: none; }
+.path-step .actions { margin-top: 8px; }
+#pathCard p.ask { margin: 8px 0 0; }
+#pathCard > p.help { margin: 2px 0 0; }
+.path-hint { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border-left: 4px solid var(--coach); }
+.path-hint p { font-family: var(--font-ui); font-size: 15px; font-weight: 600; line-height: 1.4; margin: 0; max-width: 62ch; }
+.path-hint .actions { margin-top: 8px; align-items: center; gap: 8px 14px; }
+.path-hint-done { background: var(--good-soft); border-left-color: var(--good); }
+.strip .path-hint { margin: 0; background: var(--surface); }
+.strip .path-hint-done { background: var(--good-soft); }
+.op-path { font-size: 12.5px; font-weight: 700; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -2,7 +2,7 @@
  * Alle Texte werden als Textknoten eingefügt (kein innerHTML), es gibt keine Netzwerkzugriffe. */
 (function () {
   'use strict';
-  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n, Advisor = SC.Advisor;
+  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n, Advisor = SC.Advisor, Path = SC.Path;
   /** Text in der eingestellten Sprache: t('deutsch', 'english'). Gewählt wird beim Aufruf, nie beim Laden. */
   const t = SC.t;
   const $ = (id) => document.getElementById(id);
@@ -86,6 +86,7 @@
     get mid() { return t('Weicht gelegentlich ab', 'Deviates occasionally'); },
     get low() { return t('Weicht früh ab', 'Deviates early'); },
   };
+  const LOYALTIES = ['high', 'mid', 'low'];
   const difficulty = (level) => [null, t('Für Einsteiger', 'For beginners'), t('Mittel', 'Intermediate'), t('Anspruchsvoll', 'Advanced')][level] || '';
   const FREE_DE = {
     id: 'frei', name: 'Freies Spiel', side: 'wb', eco: '', level: 1, tags: ['Ohne Vorgabe', 'Grundsätze'],
@@ -212,7 +213,7 @@
       v: 1, settings: S,
       game: g ? {
         id: g.id, start: g.start, moves: g.moves, sans: g.sans, sanEn: g.sanEn, turns: g.turns, fb: g.fb, evals: g.evals,
-        result: g.result, userSide: g.userSide, openingId: g.opening.id, level: g.level, home: g.home, switches: g.switches,
+        result: g.result, userSide: g.userSide, openingId: g.opening.id, level: g.level, loyalty: loyaltyOf(g), home: g.home, switches: g.switches,
         flipped: T ? T.stashFlipped : (board ? board.flipped : false),
       } : null,
       profile: P,
@@ -235,8 +236,8 @@
     if (raw.side === 'w' || raw.side === 'b') s.side = raw.side;
     if (typeof raw.openingId === 'string' && (raw.openingId === 'frei' || knownOpening(raw.openingId))) s.openingId = raw.openingId;
     if (Number.isInteger(raw.level) && raw.level >= 1 && raw.level <= 6) s.level = raw.level;
-    if (COACH_MODES[raw.coach]) s.coach = raw.coach;
-    if (LOYALTY[raw.loyalty]) s.loyalty = raw.loyalty;
+    if (Object.keys(COACH_MODES).includes(raw.coach)) s.coach = raw.coach;
+    if (LOYALTIES.includes(raw.loyalty)) s.loyalty = raw.loyalty;
     if (['auto', 'light', 'dark'].includes(raw.theme)) s.theme = raw.theme;
     if (typeof raw.arrows === 'boolean') s.arrows = raw.arrows;
     if (typeof raw.evalbar === 'boolean') s.evalbar = raw.evalbar;
@@ -258,17 +259,21 @@
     return {
       gen: (G ? G.gen : 0) + 1, id: newId(),
       start: C.START_FEN, moves: [], sans: [], sanEn: [], turns: {}, fb: {}, evals: {},
-      pos: new C.Position(), opening, book: SC.Book.forOpening(opening), userSide, level: S.level,
+      pos: new C.Position(), opening, book: SC.Book.forOpening(opening), userSide, level: S.level, loyalty: S.loyalty,
       status: 'user', result: null, view: null, preview: null, an: {}, anP: {}, hint: 0, selCand: null, proposal: null,
       home: opening.id, switches: [],
     };
   }
+  /** Eröffnungstreue, mit der diese Partie gespielt wird (ältere Spielstände kennen nur die Einstellung). */
+  const loyaltyOf = (g) => (g && LOYALTIES.includes(g.loyalty) ? g.loyalty : S.loyalty);
 
   function newGame() {
     if (T) { G = T.stash; T = null; }
     if (oppEngine) oppEngine.cancel();
     if (coachEngine) coachEngine.cancel();
     G = freshGame();
+    pathNote = null;
+    if (knownOpening(G.opening.id)) trainOp = G.opening.id; // der Reiter „Training“ folgt der Eröffnung der neuen Partie
     board.setFlipped(G.userSide === C.BLACK);
     selectTab('Coach');
     if (G.userSide === C.WHITE) beginUserTurn();
@@ -288,6 +293,7 @@
         fb: (g.fb && typeof g.fb === 'object') ? g.fb : {}, evals: (g.evals && typeof g.evals === 'object') ? g.evals : {},
         pos, opening, book: SC.Book.forOpening(opening), userSide: g.userSide === C.BLACK ? C.BLACK : C.WHITE,
         level: Number.isInteger(g.level) && g.level >= 1 && g.level <= 6 ? g.level : S.level,
+        loyalty: LOYALTIES.includes(g.loyalty) ? g.loyalty : S.loyalty,
         status: 'user', result: g.result || null, view: null, preview: null, an: {}, anP: {}, hint: 0, selCand: null, proposal: null,
         home: typeof g.home === 'string' && openingById(g.home).id === g.home ? g.home : opening.id,
         switches: Array.isArray(g.switches) ? g.switches.filter((x) => x && Number.isInteger(x.ply) && typeof x.from === 'string' && openingById(x.from).id === x.from).slice(0, 20).map((x) => ({ ply: x.ply, from: x.from })) : [],
@@ -429,8 +435,9 @@
   }
 
   function deviates(ply) {
-    if (S.loyalty === 'mid') return ply >= 6 && Math.random() < 0.15;
-    if (S.loyalty === 'low') return ply >= 2 && Math.random() < 0.3;
+    const loyalty = loyaltyOf(G);
+    if (loyalty === 'mid') return ply >= 6 && Math.random() < 0.15;
+    if (loyalty === 'low') return ply >= 2 && Math.random() < 0.3;
     return false;
   }
 
@@ -440,7 +447,7 @@
     let uci = null, theory = '';
     const entries = G.book ? G.book.lookup(G.pos) : [];
     if (G.drill && !entries.length) { drillDone(); return; }
-    if ((G.drill && !G.drill.vary) || (entries.length && !G.drill && S.loyalty === 'high' && beforeKeyPosition(ply))) {
+    if ((G.drill && !G.drill.vary) || (entries.length && !G.drill && loyaltyOf(G) === 'high' && beforeKeyPosition(ply))) {
       // bis die gewählte Eröffnung auf dem Brett steht, bleibt der Computer bei der Hauptvariante
       uci = entries[0].uci;
     } else if (entries.length && (G.drill || !deviates(ply))) {
@@ -602,7 +609,11 @@
         if (['mistake', 'blunder'].includes(judged.quality) && judged.best && judged.best.uci !== uci) {
           SC.Profile.addMistake(P, { moves: before, side: game.userSide, bad: uci, best: judged.best.uci, op: game.opening.id, q: judged.quality }, Date.now());
         }
-        if (game.status === 'over') recordGame(game);
+        if (game.status === 'over') {
+          // das Urteil kam nach dem Partieende: Damit kann noch eine Stufe des Lernpfads geschafft sein
+          const fresh = recordGame(game);
+          if (fresh.length && G === game) $('announce').textContent = pathDoneText(game.opening.id, fresh);
+        }
         if (G === game) { renderEval(); renderCoach(); renderGame(); }
         renderTrain();
         save();
@@ -610,19 +621,27 @@
     }
   }
 
-  /** Legt die beendete Partie im Lernstand ab (wiederholbar: gleiche Partie wird aktualisiert). */
+  /**
+   * Legt die beendete Partie im Lernstand ab (wiederholbar: gleiche Partie wird aktualisiert).
+   * Liefert die Stufen des Lernpfads, die dadurch gerade geschafft wurden (Kennungen, meist keine).
+   */
   function recordGame(game) {
-    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle) return;
+    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle || game.study) return [];
     const sum = Coach.summary(Object.keys(game.fb).map((k) => ({ feedback: game.fb[k] })), game.userSide);
-    if (sum.moves < 4) return;
+    if (sum.moves < 4) return [];
     let book = 0;
     for (let ply = game.userSide === C.WHITE ? 0 : 1; game.fb[ply] && game.fb[ply].quality === 'book'; ply += 2) book++;
-    const r = game.result;
-    SC.Profile.recordGame(P, {
-      id: game.id, t: game.endedAt || (game.endedAt = Date.now()), op: game.opening.id, side: game.userSide, level: game.level,
+    const r = game.result, op = game.opening.id;
+    const fresh = pathUpdate(op, () => SC.Profile.recordGame(P, {
+      id: game.id, t: game.endedAt || (game.endedAt = Date.now()), op, side: game.userSide, level: game.level,
       res: r.winner < 0 ? 'd' : r.winner === game.userSide ? 'w' : 'l', acc: sum.accuracy, n: sum.moves, book,
-      mis: sum.counts.mistake, bl: sum.counts.blunder,
-    });
+      mis: sum.counts.mistake, bl: sum.counts.blunder, loy: loyaltyOf(game),
+    }));
+    if (fresh.length) {
+      const old = pathNote && pathNote.game === game.id && pathNote.op === op ? pathNote.ids : [];
+      pathNote = { game: game.id, op, ids: old.concat(fresh.filter((id) => !old.includes(id))) };
+    }
+    return fresh;
   }
 
   function finish(result) {
@@ -630,11 +649,12 @@
     G.status = 'over';
     oppEngine.cancel();
     if (result.winner >= 0 && G.pos.inCheck() && !G.pos.legal().length) G.evals[G.moves.length] = result.winner === C.WHITE ? 30000 : -30000;
-    recordGame(G);
+    const fresh = recordGame(G);
     sound('end');
     selectTab('Coach');
     const won = result.winner === G.userSide;
-    $('announce').textContent = result.winner < 0 ? t('Die Partie endet remis.', 'The game ends in a draw.') : won ? t('Du hast gewonnen.', 'You won.') : t('Der Computer hat gewonnen.', 'The computer won.');
+    $('announce').textContent = (result.winner < 0 ? t('Die Partie endet remis.', 'The game ends in a draw.') : won ? t('Du hast gewonnen.', 'You won.') : t('Der Computer hat gewonnen.', 'The computer won.'))
+      + (fresh.length ? ' ' + pathDoneText(G.opening.id, fresh) : '');
     render();
     save();
   }
@@ -682,6 +702,7 @@
     if (G.preview) {
       const p = G.preview;
       p.idx = dir === -2 ? 0 : dir === 2 ? p.ucis.length : Math.max(0, Math.min(p.ucis.length, p.idx + dir));
+      trackPreview();
       render();
       return;
     }
@@ -692,6 +713,7 @@
   function startPreview(baseMoves, ucis, title, idx, kind) {
     G.view = null;
     G.preview = { base: baseMoves.slice(), ucis: ucis.slice(), title, idx: idx === undefined ? 1 : idx, kind: kind || '' };
+    trackPreview();
     render();
   }
   function endPreview() { G.preview = null; G.view = null; render(); }
@@ -720,7 +742,8 @@
   }
 
   function renderTop() {
-    $('chipSide').textContent = G.puzzle ? t('Fehlertraining', 'Mistake training') : G.drill ? t('Eröffnung üben', 'Opening practice') : t('Du spielst ', 'You play ') + sideWord(G.userSide);
+    $('chipSide').textContent = G.puzzle ? t('Fehlertraining', 'Mistake training') : G.drill ? t('Eröffnung üben', 'Opening practice')
+      : G.study ? t('Lernpfad', 'Learning path') : t('Du spielst ', 'You play ') + sideWord(G.userSide);
     $('chipName').textContent = G.opening.name;
   }
 
@@ -886,8 +909,8 @@
         h('span', { class: 'strip-title', text: p.title }),
         h('button', { type: 'button', class: 'btn btn-small', text: t('Zurück', 'Back'), disabled: p.idx <= 0, onclick: () => step(-1) }),
         h('button', { type: 'button', class: 'btn btn-small', text: t('Weiter', 'Next'), disabled: p.idx >= p.ucis.length, onclick: () => step(1) }),
-        h('button', { type: 'button', class: 'btn btn-small btn-primary', text: t('Zur Partie', 'Back to game'), onclick: endPreview })));
-      strip.appendChild(moveButtons(p.base.length, sans, p.idx, (i) => { p.idx = i; render(); }, G.userSide));
+        h('button', { type: 'button', class: 'btn btn-small btn-primary', 'data-act': 'preview-end', text: G.study ? t('Vorschau schließen', 'Close preview') : t('Zur Partie', 'Back to game'), onclick: endPreview })));
+      strip.appendChild(moveButtons(p.base.length, sans, p.idx, (i) => { p.idx = i; trackPreview(); render(); }, G.userSide));
       // Buchkommentar zum zuletzt gezeigten Zug
       if (p.idx > 0 && G.book) {
         const before = C.replay(G.start, p.base.concat(p.ucis.slice(0, p.idx - 1)));
@@ -895,6 +918,11 @@
         if (e && e.comment) strip.appendChild(h('p', { class: 'strip-text', text: e.comment }));
       } else if (p.idx === 0) {
         strip.appendChild(h('p', { class: 'strip-text', text: t('Mit „Weiter“ oder der Pfeiltaste rechts spielst du die Zugfolge Schritt für Schritt durch.', 'Use “Next” or the right arrow key to play through the line step by step.') }));
+      }
+      // Lernpfad: Ist „Idee verstehen“ gerade durch dieses Durchspielen geschafft, steht die Bestätigung gleich hier
+      if (p.kind === 'main' && pathNote && pathNote.game === 'idea' && pathNote.op === G.opening.id) {
+        const hint = pathHint(G.opening.id, 'strip', pathNote.ids);
+        if (hint) strip.appendChild(hint);
       }
     } else if (G.view !== null) {
       strip.hidden = false;
@@ -996,6 +1024,8 @@
       h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'btn btn-small', text: t('Idee und Hauptvariante ansehen', 'View idea and main line'), onclick: () => selectTab('Plan') }),
         h('button', { type: 'button', class: 'btn btn-small btn-quiet', text: t('Andere Strategie wählen', 'Choose another strategy'), onclick: openSetup })));
+    const hint = pathHint(o.id, 'intro');
+    if (hint) card.appendChild(hint);
     return card;
   }
 
@@ -1198,6 +1228,9 @@
     }
     const advice = adviceBlock();
     if (advice) card.appendChild(advice);
+    // Lernpfad: hat diese Partie eine Stufe geschafft, steht hier die Bestätigung, sonst der Stand
+    const hint = T ? null : pathHint(G.opening.id, 'over', pathNote && pathNote.game === G.id && pathNote.op === G.opening.id ? pathNote.ids : null);
+    if (hint) card.appendChild(hint);
     card.appendChild(h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'btn btn-primary', id: 'btnAgain', text: t('Gleiche Strategie noch einmal', 'Same strategy again'), onclick: newGame }),
       h('button', { type: 'button', class: 'btn', text: t('Andere Strategie wählen', 'Choose another strategy'), onclick: openSetup })));
@@ -1250,6 +1283,7 @@
     panel.textContent = '';
     const len = G.moves.length;
     if (G.puzzle && !(G.view !== null && !G.preview)) { panel.appendChild(puzzleCard()); return; }
+    if (G.study) { panel.appendChild(studyCard()); return; }
     if (G.drill && !(G.view !== null && !G.preview)) {
       const lastFb = G.fb[G.status === 'cpu' ? len - 1 : len - 2];
       if (lastFb && G.drill.state !== 'done') panel.appendChild(feedbackCard(lastFb, false));
@@ -1350,6 +1384,8 @@
       // „Für Einsteiger“ steht schon als Schwierigkeit da und soll nicht doppelt erscheinen
       (o.tags || []).filter((text) => text !== difficulty(o.level)).map((text) => h('span', { class: 'tag', text }))));
     panel.appendChild(h('p', { class: 'prose', text: o.idea }));
+    const hint = pathHint(o.id, 'plan', pathNote && pathNote.game === 'idea' && pathNote.op === o.id ? pathNote.ids : null);
+    if (hint) panel.appendChild(hint);
     const book = G.book;
     if (book && book.mainLine.length) {
       panel.appendChild(h('div', { class: 'h3', text: t('Hauptvariante zum Durchspielen', 'Main line to play through') }));
@@ -1471,6 +1507,7 @@
     }
     for (const k of Object.keys(T)) if (k !== 'stash' && k !== 'stashFlipped') delete T[k];
     Object.assign(T, { kind }, data);
+    pathNote = null;
   }
 
   function leaveTraining() {
@@ -1478,6 +1515,7 @@
     const stash = T.stash, flipped = T.stashFlipped;
     stash.gen = G.gen + 1;
     T = null; G = stash; G.view = null; G.preview = null;
+    pathNote = null;
     board.setFlipped(flipped);
     selectTab('Coach');
     if (G.status === 'over') render();
@@ -1683,7 +1721,12 @@
   function drillDone() {
     const d = G.drill;
     d.state = 'done'; G.status = 'idle';
-    if (d.total) { SC.Profile.drillResult(P, G.opening.id, d.known, d.total, Date.now()); save(); }
+    if (d.total) {
+      const op = G.opening.id;
+      d.pathDone = pathUpdate(op, () => SC.Profile.drillResult(P, op, d.known, d.total, Date.now(), !!d.vary));
+      if (d.pathDone.length) $('announce').textContent = pathDoneText(op, d.pathDone);
+      save();
+    }
     sound('end');
     selectTab('Coach');
     render();
@@ -1698,7 +1741,8 @@
       if (!ok || !T || !G.drill) return;
     }
     T = null;
-    G.drill = null; G.id = newId(); G.gen++; G.level = S.level;
+    G.drill = null; G.id = newId(); G.gen++; G.level = S.level; G.loyalty = S.loyalty;
+    pathNote = null;
     S.openingId = G.opening.id; S.side = G.userSide === C.BLACK ? 'b' : 'w';
     if (G.pos.side === G.userSide) beginUserTurn();
     else { G.status = 'cpu'; render(); cpuMove(); }
@@ -1720,8 +1764,10 @@
           h('li', { class: 'branch' }, h('b', { text: x.label }),
             h('button', { type: 'button', class: 'linkbtn', text: t('Stellung zeigen', 'show position'), onclick: () => setView(x.ply + 1) })))));
       }
+      const hint = pathHint(G.opening.id, 'drill', d.pathDone);
+      if (hint) card.appendChild(hint);
       card.appendChild(h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'btn btn-primary', 'data-act': 'drill-again', text: t('Noch einmal üben', 'Practice again'), onclick: () => startDrill(G.opening.id, d.vary) }),
+        h('button', { type: 'button', class: 'btn' + (hint && hint.querySelector('[data-act="path-next"]') ? '' : ' btn-primary'), 'data-act': 'drill-again', text: t('Noch einmal üben', 'Practice again'), onclick: () => startDrill(G.opening.id, d.vary) }),
         h('button', { type: 'button', class: 'btn', text: d.vary ? t('Nur die Hauptvariante üben', 'Practice the main line only') : t('Mit Abweichungen üben', 'Practice with deviations'), onclick: () => startDrill(G.opening.id, !d.vary) }),
         h('button', { type: 'button', class: 'btn', 'data-act': 'drill-playon', text: t('Von hier gegen den Computer weiterspielen', 'Play on against the computer from here'), onclick: playOnFromDrill }),
         stop));
@@ -1760,6 +1806,216 @@
     return card;
   }
 
+  // ---------- Lernpfad ----------
+  // Die Stufen und ihre Regeln stehen in path.js; hier werden sie angezeigt und gestartet.
+
+  /** Zuletzt geschaffte Stufen: { game: Kennung der Partie (oder 'idea' für das Durchspielen), op, ids }. */
+  let pathNote = null;
+
+  /** Stufen des Lernpfads einer Eröffnung mit ihrem Stand; leer für „Freies Spiel“. */
+  function pathStages(opId) { return knownOpening(opId) ? Path.stages(openingById(opId), P) : []; }
+
+  /** Führt eine Änderung am Lernstand aus und liefert die Stufen (Kennungen), die dadurch gerade geschafft wurden. */
+  function pathUpdate(opId, change) {
+    if (!knownOpening(opId)) { change(); return []; }
+    const o = openingById(opId), before = Path.doneIds(o, P);
+    change();
+    return Path.doneIds(o, P).filter((id) => !before.includes(id));
+  }
+
+  /** Satz zur Bestätigung: „Lernpfad: Schritt 2 geschafft – … Als Nächstes: …“. */
+  function pathDoneText(opId, ids) {
+    const list = pathStages(opId), done = list.filter((s) => ids.includes(s.id)), next = list.find((s) => s.state === 'next');
+    if (!done.length) return '';
+    const steps = done.map((s) => s.step), titles = done.map((s) => loc(s.title)).join(', ');
+    const head = steps.length === 1
+      ? t(`Lernpfad: Schritt ${steps[0]} geschafft – ${titles}.`, `Learning path: step ${steps[0]} complete – ${titles}.`)
+      : t(`Lernpfad: Schritte ${steps.join(' und ')} geschafft – ${titles}.`, `Learning path: steps ${steps.join(' and ')} complete – ${titles}.`);
+    return head + ' ' + (next ? t(`Als Nächstes: ${loc(next.title)}.`, `Up next: ${loc(next.title)}.`)
+      : t(`Damit hast du alle ${list.length} Schritte dieser Eröffnung geschafft.`, `That completes all ${list.length} steps of this opening.`));
+  }
+
+  /** Die Titel aller Stufen als Aufzählung (für Hilfetexte). */
+  const pathTitles = () => Path.STAGES.filter((st) => st.available === undefined || st.available === true).map((st) => loc(st.title)).join(' → ');
+
+  /**
+   * Läuft das, was diese (noch offene) Stufe verlangt, gerade schon? Dann führt die Schaltfläche dorthin, statt neu zu
+   * beginnen. Liefert den Reiter, in dem es läuft, oder ''.
+   */
+  function stageRunning(opId, stage) {
+    const a = stage.action;
+    if (!a || !G || G.opening.id !== opId || stage.state === 'done') return '';
+    if (a.kind === 'preview') return G.preview && G.preview.kind === 'main' ? 'Plan' : '';
+    if (a.kind === 'drill') return G.drill && G.drill.state !== 'done' && !!G.drill.vary === !!a.vary ? 'Coach' : '';
+    if (a.kind === 'game') return !T && G.status !== 'over' && (a.loyalty || []).includes(loyaltyOf(G)) ? 'Coach' : '';
+    return '';
+  }
+
+  /** Was die Oberfläche für eine Stufe startet (action.kind aus path.js). Eine neue Art von Stufe braucht hier eine Zeile. */
+  const PATH_ACTIONS = {
+    preview: (opId) => studyOpening(opId),
+    drill: (opId, a) => { startDrill(opId, !!a.vary); focusPanel('Coach'); },
+    game: (opId, a) => startPathGame(opId, a.loyalty),
+  };
+  /** Setzt den Fokus in den gezeigten Reiter: Die Schaltfläche, die hierher geführt hat, gibt es danach nicht mehr. */
+  function focusPanel(name) {
+    const panel = $('panel' + name);
+    if (!panel.hidden) panel.focus({ preventScroll: true });
+  }
+  const stageRunner = (stage) => (stage.action && Object.keys(PATH_ACTIONS).includes(stage.action.kind) ? PATH_ACTIONS[stage.action.kind] : null);
+
+  /** Startet eine Stufe des Lernpfads – oder führt zu ihr, wenn sie gerade läuft. */
+  function launchStage(opId, stageId) {
+    const stage = pathStages(opId).find((s) => s.id === stageId);
+    const run = stage && stageRunner(stage);
+    if (!run || stage.state === 'locked') return;
+    const tab = stageRunning(opId, stage);
+    if (tab) { selectTab(tab); focusPanel(tab); return; }
+    trainOp = opId;
+    run(opId, stage.action);
+  }
+
+  /** Schaltfläche, die eine Stufe startet. `lead`: die empfohlene nächste Stufe („Weiter: …“). */
+  function stageButton(opId, stage, lead) {
+    if (!stageRunner(stage) || stage.state === 'locked') return null;
+    const title = loc(stage.title), running = !!stageRunning(opId, stage);
+    const word = running ? t('Fortsetzen', 'Continue') : lead ? t('Weiter', 'Next') : stage.state === 'done' ? t('Noch einmal', 'Again') : t('Starten', 'Start');
+    return h('button', {
+      type: 'button', class: 'btn btn-small' + (lead ? ' btn-primary' : stage.state === 'done' ? ' btn-quiet' : ''),
+      'data-act': lead ? 'path-next' : 'path-start', 'data-stage': stage.id,
+      text: lead || running ? `${word}: ${title}` : word, 'aria-label': `${word}: ${title}`,
+      onclick: () => launchStage(opId, stage.id),
+    });
+  }
+
+  /** Öffnet den Lernpfad einer Eröffnung im Reiter „Training“. */
+  function showPath(opId) {
+    if (knownOpening(opId)) trainOp = opId;
+    renderTrain();
+    selectTab('Train');
+    $('panelTrain').scrollTop = 0;
+    focusPanel('Train');
+  }
+
+  /**
+   * Kompakter Hinweis auf den Lernpfad einer Eröffnung: Stand, nächste Stufe und eine Schaltfläche, die sie startet.
+   * `where` kennzeichnet den Ort ('intro' | 'plan' | 'over' | 'drill' | 'study'); `fresh`: Kennungen gerade geschaffter
+   * Stufen – dann beginnt der Hinweis mit der Bestätigung. Ohne Lernpfad (Freies Spiel): null.
+   */
+  function pathHint(opId, where, fresh) {
+    const list = pathStages(opId);
+    if (!list.length) return null;
+    const next = list.find((s) => s.state === 'next'), done = list.filter((s) => s.state === 'done').length;
+    const just = (fresh || []).filter((id) => list.some((s) => s.id === id && s.state === 'done'));
+    let text;
+    if (just.length) text = pathDoneText(opId, just);
+    else if (!next) text = t(`Dein Lernpfad: alle ${list.length} Schritte geschafft.`, `Your learning path: all ${list.length} steps complete.`);
+    else {
+      text = t(`Dein Lernpfad: Schritt ${next.step} von ${list.length} – ${loc(next.title)}.`, `Your learning path: step ${next.step} of ${list.length} – ${loc(next.title)}.`);
+      if (next.action && next.action.kind === 'game' && stageRunning(opId, next)) text += t(' Diese Partie zählt dafür.', ' This game counts toward it.');
+    }
+    // läuft die nächste Stufe gerade als Partie, braucht es keine Schaltfläche dorthin
+    const lead = next && !(next.action && next.action.kind === 'game' && stageRunning(opId, next)) ? stageButton(opId, next, true) : null;
+    return h('div', { class: 'path-hint' + (just.length ? ' path-hint-done' : ''), role: 'note', 'data-path-hint': where, 'data-op': opId, 'data-done': String(done), 'data-total': String(list.length) },
+      h('p', { text }),
+      h('div', { class: 'actions' }, lead,
+        h('button', { type: 'button', class: 'linkbtn', 'data-act': 'path-show', text: t('Lernpfad ansehen', 'View learning path'), onclick: () => showPath(opId) })));
+  }
+
+  /** Lernpfad, Stufe „Idee verstehen“: merkt, wie weit die Hauptvariante auf dem Brett durchgespielt wurde. */
+  function trackPreview() {
+    const pv = G && G.preview;
+    if (!pv || pv.kind !== 'main' || !knownOpening(G.opening.id)) return;
+    const op = G.opening.id;
+    let changed = false;
+    const fresh = pathUpdate(op, () => { changed = Path.record(P, { type: 'idea', op, seen: pv.idx }); });
+    if (!changed) return;
+    if (fresh.length) {
+      pathNote = { game: 'idea', op, ids: fresh };
+      $('announce').textContent = pathDoneText(op, fresh);
+    }
+    save();
+  }
+
+  /**
+   * Stufe „Idee verstehen“: Strategie-Reiter öffnen und die Hauptvariante zum Durchspielen aufs Brett legen.
+   * Gehört die Eröffnung nicht zur laufenden Partie, wird diese wie bei einer Übung unterbrochen und bleibt gesichert.
+   */
+  function studyOpening(opId) {
+    const opening = openingById(opId), book = SC.Book.forOpening(opening);
+    if (opening.id !== opId || !book || !book.mainLine.length) return;
+    if (G.opening.id !== opId) {
+      enterTraining('study', {});
+      G = sessionGame([], opening, opening.side === 'b' ? C.BLACK : C.WHITE, { study: true, status: 'idle' });
+      board.setFlipped(G.userSide === C.BLACK);
+    }
+    selectTab('Plan');
+    startPreview([], G.book.mainLine.map((e) => e.uci), t('Hauptvariante', 'Main line'), 0, 'main');
+    $('panelPlan').scrollTop = 0;
+    focusPanel('Plan');
+  }
+
+  /** Coach-Reiter, solange eine Eröffnung nur angesehen wird (ohne Partie). */
+  function studyCard() {
+    const o = G.opening;
+    const card = h('section', { class: 'card', id: 'studyCard' },
+      h('div', { class: 'kicker kicker-coach', text: t('Lernpfad · Idee verstehen', 'Learning path · Understand the idea') }),
+      h('h2', { class: 'h2', text: o.name }),
+      h('p', { text: o.summary }),
+      h('p', { class: 'help', text: t('Im Reiter „Strategie“ stehen Idee, Pläne und die Hauptvariante. Mit „Weiter“ oder der Pfeiltaste rechts spielst du sie Zug für Zug auf dem Brett durch. Deine unterbrochene Partie wartet auf dich.',
+        'The “Strategy” tab shows the idea, the plans and the main line. Use “Next” or the right arrow key to play through it on the board move by move. Your interrupted game is waiting for you.') }));
+    const hint = pathHint(o.id, 'study', pathNote && pathNote.game === 'idea' && pathNote.op === o.id ? pathNote.ids : null);
+    if (hint) card.appendChild(hint);
+    card.appendChild(h('div', { class: 'actions' },
+      h('button', { type: 'button', class: 'btn btn-small', text: t('Zur Strategie', 'Go to strategy'), onclick: () => selectTab('Plan') }),
+      h('button', { type: 'button', class: 'btn btn-small btn-quiet', 'data-act': 'train-stop', text: t('Zurück zur Partie', 'Back to the game'), onclick: leaveTraining })));
+    return card;
+  }
+
+  /**
+   * Stufen „Partie mit …“: neue Partie in dieser Eröffnung und Farbe mit der verlangten Eröffnungstreue.
+   * Läuft gerade eine Partie, wird wie bei „Neue Partie“ nachgefragt. Stärke und Coaching bleiben, wie sie sind.
+   */
+  async function startPathGame(opId, wanted) {
+    const opening = openingById(opId);
+    if (opening.id !== opId) return;
+    const g = T ? T.stash : G;
+    if (g && g.status !== 'over' && g.moves.length > 1) {
+      const ok = await confirmDialog(t('Neue Partie beginnen?', 'Start a new game?'), t('Die laufende Partie wird beendet und nicht gewertet.', 'The current game will be ended and not counted.'), t('Neue Partie', 'New game'));
+      if (!ok) return;
+    }
+    const list = (Array.isArray(wanted) ? wanted : [wanted]).filter((x) => LOYALTIES.includes(x));
+    S.openingId = opId; S.side = opening.side === 'b' ? 'b' : 'w';
+    // gilt schon eine passende Eröffnungstreue (z. B. „weicht früh ab“), bleibt sie
+    if (list.length && !list.includes(S.loyalty)) S.loyalty = list[0];
+    newGame();
+    focusPanel('Coach');
+    $('announce').textContent = t(`Neue Partie: ${G.opening.name}. Der Computer: ${LOYALTY[S.loyalty]}.`, `New game: ${G.opening.name}. The computer: ${LOYALTY[S.loyalty]}.`);
+  }
+
+  /** Die Stufen als Liste für den Reiter „Training“. */
+  function pathList(opId, list) {
+    const next = list.find((s) => s.state === 'next');
+    const label = (s) => (s.state === 'done' ? t('Geschafft', 'Done') : s.state === 'next' ? t('Als Nächstes', 'Up next')
+      : s.state === 'locked' ? (() => { const need = list.find((x) => s.needs.includes(x.id)); return need ? t(`Erst nach Schritt ${need.step}`, `After step ${need.step}`) : t('Gesperrt', 'Locked'); })()
+        : t('Offen', 'Open'));
+    return h('ol', { class: 'path', id: 'pathList', role: 'list' }, list.map((s) => {
+      const running = stageRunning(opId, s);
+      const btn = stageButton(opId, s, s === next);
+      return h('li', { class: 'path-step path-' + s.state, 'data-stage': s.id, 'data-state': s.state, 'aria-current': s === next ? 'step' : null },
+        h('span', { class: 'path-mark', 'aria-hidden': 'true', text: s.state === 'done' ? '✓' : String(s.step) }),
+        h('div', { class: 'path-body' },
+          h('div', { class: 'path-head' },
+            h('span', { class: 'path-title' }, h('span', { class: 'sr-only', text: t(`Schritt ${s.step}: `, `Step ${s.step}: `) }), loc(s.title)),
+            h('span', { class: 'tag path-state', text: label(s) })),
+          // geschaffte Stufen treten zurück: nur noch das Ergebnis, keine Aufgabenbeschreibung
+          s.state === 'done' ? null : h('p', { class: 'path-text', text: loc(s.text) }),
+          h('p', { class: 'help path-detail' }, s.detail ? loc(s.detail) : null,
+            running ? (s.detail ? ' ' : '') + (s.action.kind === 'game' ? t('Deine laufende Partie zählt dafür.', 'Your current game counts toward it.') : t('Läuft gerade.', 'In progress.')) : null),
+          btn ? h('div', { class: 'actions' }, btn) : null));
+    }));
+  }
+
   // ---------- Training-Reiter ----------
 
   let trainOp = null;
@@ -1795,43 +2051,58 @@
   function renderTrain() {
     const panel = $('panelTrain');
     if (!panel || !G) return;
+    const keepScroll = panel.scrollTop;
     panel.textContent = '';
     const base = T ? T.stash : G;
     if (T) {
+      const doing = T.kind === 'puzzle' ? t('Du bist im Fehlertraining.', 'You are in mistake training.')
+        : T.kind === 'study' ? t(`Du siehst dir gerade an: ${G.opening.name}.`, `You are looking at: ${G.opening.name}.`)
+          : t(`Du übst gerade: ${G.opening.name}.`, `You are practicing: ${G.opening.name}.`);
       panel.appendChild(h('section', { class: 'card' },
         h('div', { class: 'kicker kicker-coach', text: t('Training läuft', 'Training in progress') }),
-        h('p', { text: (T.kind === 'puzzle' ? t('Du bist im Fehlertraining.', 'You are in mistake training.') : t(`Du übst gerade: ${G.opening.name}.`, `You are practicing: ${G.opening.name}.`)) + t(' Deine unterbrochene Partie wartet auf dich.', ' Your interrupted game is waiting for you.') }),
+        h('p', { text: doing + t(' Deine unterbrochene Partie wartet auf dich.', ' Your interrupted game is waiting for you.') }),
         h('div', { class: 'actions' },
-          h('button', { type: 'button', class: 'btn btn-small btn-primary', text: t('Zum Training', 'Go to training'), onclick: () => selectTab('Coach') }),
+          h('button', { type: 'button', class: 'btn btn-small btn-primary', text: t('Zum Training', 'Go to training'), onclick: () => selectTab(T && T.kind === 'study' ? 'Plan' : 'Coach') }),
           h('button', { type: 'button', class: 'btn btn-small', text: t('Training beenden', 'End training'), onclick: leaveTraining }))));
     }
 
-    // 1. Eröffnung üben
+    // 1. Lernpfad – mit der einen Eröffnungswahl für den ganzen Reiter
     const ops = openings();
     if (!trainOp || !knownOpening(trainOp)) trainOp = knownOpening(base.opening.id) ? base.opening.id : (ops[0] || {}).id;
-    const drillInfo = h('p', { class: 'help' });
-    const drawDrillInfo = () => {
-      const d = P.drills[trainOp];
-      drillInfo.textContent = d && d.total
+    const group = (label, side) => h('optgroup', { label }, ops.filter((o) => o.side === side).map((o) => h('option', { value: o.id, selected: o.id === trainOp, text: o.name })));
+    const list = pathStages(trainOp), doneCount = list.filter((s) => s.state === 'done').length;
+    const opName = openingById(trainOp).name;
+    panel.appendChild(h('section', { class: 'card', id: 'pathCard', 'data-op': trainOp, 'data-done': String(doneCount), 'data-total': String(list.length) },
+      h('div', { class: 'kicker kicker-coach', text: t('Dein Lernpfad', 'Your learning path') }),
+      h('label', { class: 'sr-only', for: 'trainOpening', text: t('Eröffnung', 'Opening') }),
+      h('select', {
+        class: 'select', id: 'trainOpening',
+        onchange: (e) => { trainOp = e.target.value; renderTrain(); const el = $('trainOpening'); if (el) el.focus({ preventScroll: true }); },
+      }, group(t('Mit Weiß', 'As White'), 'w'), group(t('Mit Schwarz', 'As Black'), 'b')),
+      h('p', { class: 'ask', id: 'pathSummary', text: doneCount === list.length && list.length
+        ? t(`Alle ${list.length} Schritte geschafft – diese Eröffnung sitzt.`, `All ${list.length} steps complete – you know this opening.`)
+        : t(`${doneCount} von ${list.length} Schritten geschafft.`, `${doneCount} of ${list.length} steps complete.`) }),
+      h('p', { class: 'help', text: t('Der Pfad führt dich von der Idee bis zu den Nebenvarianten. Die Reihenfolge ist eine Empfehlung: Du kannst jeden offenen Schritt auch vorziehen.',
+        'The path takes you from the idea to the sidelines. The order is a recommendation: You can also take any open step first.') }),
+      pathList(trainOp, list)));
+
+    // 2. Frei üben (dieselbe Eröffnung, ohne Lernpfad)
+    const d = P.drills[trainOp];
+    panel.appendChild(h('section', { class: 'card', id: 'practiceCard' },
+      h('div', { class: 'kicker', text: t('Frei üben', 'Free practice') }),
+      h('p', { text: t(`Spiele die Züge von „${opName}“ aus dem Gedächtnis, so oft du magst. Der Computer antwortet nach Buch; weißt du nicht weiter, hilft der Coach.`,
+        `Play the moves of “${opName}” from memory as often as you like. The computer replies from the book; if you get stuck, the coach helps.`) }),
+      h('p', { class: 'help', id: 'drillInfo', text: d && d.total
         ? t(`Zuletzt ${d.known} von ${d.total} Zügen gewusst · Bestwert ${d.best} % · ${d.runs} ${d.runs === 1 ? 'Durchgang' : 'Durchgänge'}`,
           `Last time ${d.known} of ${d.total} moves known · best ${d.best}% · ${d.runs} ${d.runs === 1 ? 'run' : 'runs'}`)
-        : t('Noch nicht geübt.', 'Not practiced yet.');
-    };
-    drawDrillInfo();
-    const group = (label, side) => h('optgroup', { label }, ops.filter((o) => o.side === side).map((o) => h('option', { value: o.id, selected: o.id === trainOp, text: o.name })));
-    panel.appendChild(h('section', { class: 'card' },
-      h('div', { class: 'kicker', text: t('Eröffnung üben', 'Opening practice') }),
-      h('p', { text: t('Spiele die Züge einer Eröffnung aus dem Gedächtnis. Der Computer antwortet nach Buch; weißt du nicht weiter, hilft der Coach. So prägen sich Zugfolgen und Pläne ein.', 'Play the moves of an opening from memory. The computer replies from the book; if you get stuck, the coach helps. That is how move orders and plans stick.') }),
-      h('label', { class: 'sr-only', for: 'trainOpening', text: t('Eröffnung', 'Opening') }),
-      h('select', { class: 'select', id: 'trainOpening', onchange: (e) => { trainOp = e.target.value; drawDrillInfo(); } }, group(t('Mit Weiß', 'As White'), 'w'), group(t('Mit Schwarz', 'As Black'), 'b')),
-      drillInfo,
+        : t('Noch nicht geübt.', 'Not practiced yet.') }),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'btn btn-small btn-primary', id: 'btnDrillMain', text: t('Hauptvariante üben', 'Practice main line'), onclick: () => startDrill(trainOp, false) }),
+        h('button', { type: 'button', class: 'btn btn-small', id: 'btnDrillMain', text: t('Hauptvariante üben', 'Practice main line'), onclick: () => startDrill(trainOp, false) }),
         h('button', { type: 'button', class: 'btn btn-small', id: 'btnDrillVary', text: t('Mit Abweichungen üben', 'Practice with deviations'), onclick: () => startDrill(trainOp, true) }))));
 
-    // 2. Aus Fehlern lernen
+    // 3. Aus Fehlern lernen
     const open = SC.Profile.due(P, Date.now()).length, all = P.bank.length;
-    const bankCard = h('section', { class: 'card' }, h('div', { class: 'kicker', text: t('Aus Fehlern lernen', 'Learn from mistakes') }));
+    const bankCard = h('section', { class: 'card', id: 'bankCard' }, h('div', { class: 'kicker', text: t('Aus Fehlern lernen', 'Learn from mistakes') }));
     if (!all) {
       bankCard.appendChild(h('p', { text: t('Noch keine Aufgaben. Fehler und grobe Fehler aus deinen Partien landen automatisch hier – als Stellungen, in denen du den besseren Zug finden sollst.', 'No exercises yet. Mistakes and blunders from your games end up here automatically – as positions in which you are to find the better move.') }));
     } else {
@@ -1845,7 +2116,7 @@
     }
     panel.appendChild(bankCard);
 
-    // 3. Fortschritt
+    // 4. Fortschritt
     const st = SC.Profile.stats(P);
     const prog = h('section', { class: 'card', id: 'progressCard' }, h('div', { class: 'kicker', text: t('Fortschritt', 'Progress') }));
     if (!st.n) {
@@ -1883,6 +2154,7 @@
       prog.appendChild(h('p', { class: 'help', text: t('Buchzüge: wie viele Züge du im Schnitt in der Theorie geblieben bist.', 'Book moves: how many moves you stayed in theory on average.') }));
     }
     panel.appendChild(prog);
+    panel.scrollTop = keepScroll;
   }
 
   /** Verlauf der Stellungsbewertung über die Partie (aus deiner Sicht), mit markierten Fehlern. Antippen springt zur Stellung. */
@@ -2227,10 +2499,16 @@
       const list = openingsFor(draft.side);
       if (!list.some((o) => o.id === draft.openingId)) draft.openingId = list[0].id;
       for (const o of list) {
+        // Lernpfad: Stand neben der Schwierigkeit, sobald der erste Schritt geschafft ist
+        const pr = knownOpening(o.id) ? Path.progress(o, P) : { done: 0, total: 0 };
+        const path = pr.done ? h('span', {
+          class: 'op-path', 'data-done': String(pr.done), 'data-total': String(pr.total),
+          title: t(`Lernpfad: ${pr.done} von ${pr.total} Schritten geschafft`, `Learning path: ${pr.done} of ${pr.total} steps complete`),
+        }, h('span', { 'aria-hidden': 'true', text: pr.done === pr.total ? '✓ ' : '' }), t('Lernpfad ', 'Path ') + `${pr.done} / ${pr.total}`) : null;
         opList.appendChild(h('label', { class: 'op' },
           h('input', { type: 'radio', name: 'setupOpening', id: 'setupOpening-' + o.id, value: o.id, checked: o.id === draft.openingId, onchange: () => { draft.openingId = o.id; drawPreview(); } }),
           h('span', { class: 'op-body' },
-            h('span', { class: 'op-top' }, h('span', { class: 'op-name', text: o.name }), h('span', { class: 'op-level', text: difficulty(o.level) })),
+            h('span', { class: 'op-top' }, h('span', { class: 'op-name', text: o.name }), h('span', { class: 'op-level', text: difficulty(o.level) }), path),
             h('span', { class: 'op-sum', text: o.summary }))));
       }
       drawPreview();
@@ -2410,6 +2688,8 @@
           h('span', { class: 'badge worse', text: t('Grober Fehler ??', 'Blunder ??') }))),
       h('div', { class: 'h3', text: t('Training', 'Training') }),
       h('ul', { class: 'bullets' },
+        h('li', null, h('b', { text: t('Lernpfad: ', 'Learning path: ') }), t(`Im Reiter „Training“ führt dich jede Eröffnung Schritt für Schritt: ${pathTitles()}. „Weiter“ startet jeweils das Passende und merkt sich, was du geschafft hast. Die Reihenfolge ist eine Empfehlung – du kannst Schritte vorziehen.`,
+          `In the “Training” tab every opening guides you step by step: ${pathTitles()}. “Next” starts the right activity each time and keeps track of what you have completed. The order is a recommendation – you can take steps out of order.`)),
         h('li', null, h('b', { text: t('Eröffnung üben: ', 'Opening practice: ') }), t('Du spielst die Züge einer Eröffnung aus dem Gedächtnis, der Computer antwortet nach Buch. Nach einem Fehlversuch gibt es einen Hinweis, nach dem zweiten zeigt der Coach den Zug. Gezählt werden nur Züge, die du ohne Hilfe gewusst hast.',
           'You play the moves of an opening from memory, and the computer replies from the book. After one failed attempt you get a hint, after the second the coach shows the move. Only moves you knew without help are counted.')),
         h('li', null, h('b', { text: t('Aus Fehlern lernen: ', 'Learn from mistakes: ') }), t('Fehler und grobe Fehler aus deinen Partien werden gesammelt. Im Fehlertraining bekommst du die Stellung noch einmal und suchst den besseren Zug. Gelöste Aufgaben kommen nach einem, vier und zwölf Tagen wieder; nach vier richtigen Lösungen in Folge gelten sie als gelernt.',
@@ -2504,6 +2784,18 @@
     if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
   }
 
+  /** Einstieg: kündigt den Lernpfad der empfohlenen Eröffnung an (nichts bei „Freies Spiel“). */
+  function pathIntro(opId) {
+    const list = pathStages(opId), next = list.find((s) => s.state === 'next');
+    if (!list.length) return null;
+    return h('p', { class: 'help', id: 'welcomePath', 'data-total': String(list.length), text:
+      t(`Zu dieser Eröffnung gibt es einen Lernpfad in ${list.length} Schritten: ${list.map((s) => loc(s.title)).join(' → ')}. `,
+        `This opening comes with a learning path in ${list.length} steps: ${list.map((s) => loc(s.title)).join(' → ')}. `)
+      + (next ? t(`Nach „So starten“ zeigt dir der Coach den nächsten Schritt (${loc(next.title)}); den ganzen Pfad findest du im Reiter „Training“.`,
+        `After “Start like this” the coach shows you the next step (${loc(next.title)}); you will find the whole path in the “Training” tab.`)
+        : t('Den ganzen Pfad findest du im Reiter „Training“.', 'You will find the whole path in the “Training” tab.')) });
+  }
+
   function buildWelcome(d, w) {
     const lang = h('div', { class: 'foot-lang' },
       h('label', { class: 'sr-only', for: 'welcomeLang', text: 'Sprache / Language' }),
@@ -2570,6 +2862,7 @@
         item('level', t('Stärke des Computers', 'Strength of the computer'), t(`Stufe ${rec.level} – ${LEVELS[rec.level].name}`, `Level ${rec.level} – ${LEVELS[rec.level].name}`), LEVELS[rec.level].desc),
         item('coach', t('Coaching', 'Coaching'), COACH_MODES[rec.coach].name, COACH_MODES[rec.coach].desc),
         item('loyalty', t('Eröffnungstreue des Computers', 'How closely the computer follows theory'), LOYALTY[rec.loyalty], '')),
+      pathIntro(rec.openingId),
       h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'btn btn-small', id: 'welcomeBack', text: t('Antworten ändern', 'Change answers'), onclick: () => { w.step = 'ask'; drawWelcome(); $('welcomeNext').focus(); } })),
     ], [

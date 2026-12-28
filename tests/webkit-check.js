@@ -71,6 +71,8 @@ async function wd(method, path, body) {
     await click('#tabTrain');
     const tr = await js(`return { cards: document.querySelectorAll('#panelTrain .card').length, tabRight: Math.round(document.getElementById('tabTrain').getBoundingClientRect().right), panelRight: Math.round(document.querySelector('.tabs').getBoundingClientRect().right) }`);
     check(tr.cards >= 3 && tr.tabRight <= tr.panelRight, 'Reiter Training mit Übung, Fehlersammlung und Fortschritt');
+    // Über den Übungsschaltflächen steht der Lernpfad: erst ins Bild holen (der Treiber wartet das weiche Rollen nicht ab)
+    await js("document.getElementById('btnDrillMain').scrollIntoView({ block: 'center', behavior: 'instant' })"); await sleep(300);
     await click('#btnDrillMain');
     await sleep(600);
     check(await js("return !!document.getElementById('drillCard') && window.SchachCoach.state().training.kind === 'drill'"), 'Eröffnungsübung gestartet');
