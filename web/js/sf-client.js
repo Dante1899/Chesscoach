@@ -46,6 +46,14 @@
     analyze: { depth: 14, minDepth: 10, softMs: 1100, hardMs: 6000 },
     evalMove: { depth: 14, minDepth: 10, softMs: 450, hardMs: 4000 },
     threat: { depth: 10, minDepth: 6 },
+    /**
+     * Gegenprobe: Jede Linie wird noch einmal von der Stellung NACH ihrem ersten Zug aus gerechnet (aus Sicht des
+     * Gegners). Von der Ausgangsstellung aus hält Stockfish in dieser Tiefe gelegentlich ein Opfer für stark, das
+     * einfach widerlegt wird – in einer gemeldeten Partie (Evans-Gambit, 12. De1+?? Lxe1) bis Tiefe 16. Von der
+     * Folgestellung aus sieht es die Widerlegung sofort. Fällt die Gegenprobe um `drop` oder mehr schlechter aus,
+     * gilt ihr Ergebnis.
+     */
+    verify: { depth: 12, minDepth: 8, softMs: 160, hardMs: 500, drop: 120, max: 3 },
     /** Obergrenze für einen einzelnen Rechenauftrag an Stockfish, gleichgültig was der Aufrufer verlangt. */
     capMs: 8000,
     /** Bleibt `bestmove` so lange nach Ablauf der Rechenzeit aus, wird `stop` geschickt … */
@@ -192,6 +200,7 @@
         analyze: Object.assign({}, DEFAULTS.analyze, lim.analyze),
         evalMove: Object.assign({}, DEFAULTS.evalMove, lim.evalMove),
         threat: Object.assign({}, DEFAULTS.threat, lim.threat),
+        verify: Object.assign({}, DEFAULTS.verify, lim.verify),
       });
       this.path = typeof opts.path === 'string' && opts.path ? opts.path : DEFAULTS.path;
       this.readyTimeoutMs = opts.readyTimeoutMs > 0 ? opts.readyTimeoutMs : DEFAULTS.readyTimeoutMs;
@@ -446,6 +455,14 @@
       }
       // Suchschwankungen ausgleichen: ein Nebenzug darf den besten nicht überholen
       lines.sort((x, y) => y.score - x.score);
+      if (lines[0].depth && a.verify !== false) {
+        const V = this.cfg.verify;
+        for (const l of lines.slice(0, V.max)) {
+          if (ctx.job.cancelled) break;
+          await this._counter(ctx, l);
+        }
+        lines.sort((x, y) => y.score - x.score);
+      }
       const E = SC.Engine;
       // ruhige Bewertung wie beim eigenen Rechenkern (dessen Eichung bringt sie auf die Skala von Stockfish)
       const out = { lines, threat: null, static: E ? E.calibrate(E.evaluate(pos)) : lines[0].score, depth: lines[0].depth, engine: 'stockfish' };
@@ -486,6 +503,7 @@
       });
       const mine = r.lines[0] && this._line2(pos, r.lines[0]);
       const res = mine && mine.move === uci ? mine : { move: uci, score: 0, raw: 0, depth: 0, pv: [uci] };
+      if (res.depth && a.verify !== false && !ctx.job.cancelled) await this._counter(ctx, res);
       res.best = null;
       res.engine = 'stockfish';
       if (!wantRef) return res;
@@ -498,6 +516,33 @@
       if (!ref || ref.score < res.score) ref = res;
       res.best = { move: ref.move, score: ref.score, raw: ref.raw, depth: ref.depth, pv: ref.pv.slice() };
       return res;
+    }
+
+    /**
+     * Gegenprobe für eine Linie (siehe DEFAULTS.verify): rechnet die Stellung nach ihrem ersten Zug aus Sicht des
+     * Gegners. Fällt das deutlich schlechter aus als die Linie behauptet, bekommt sie Bewertung und Fortsetzung der
+     * Gegenprobe (`checked: true`). Bessert nie nach oben – es geht nur darum, keinen Reinfall zu empfehlen.
+     */
+    async _counter(ctx, line) {
+      const V = this.cfg.verify, pos = ctx.pos, m = pos.moveFromUci(line.move);
+      if (!m) return;
+      pos.make(m);
+      let reply = null;
+      try {
+        if (!pos.legal().length) return;                              // Matt oder Patt: nichts nachzurechnen
+        const r = await this._go({
+          position: ctx.position + (ctx.position.indexOf(' moves ') >= 0 ? ' ' : ' moves ') + line.move,
+          multipv: 1, depth: V.depth, minDepth: V.minDepth, softMs: V.softMs, hardMs: V.hardMs,
+        });
+        reply = r.lines[0] && this._line2(pos, r.lines[0]);
+      } finally { pos.unmake(); }
+      if (!reply || !reply.depth) return;
+      // Sicht wechseln; ein Matt liegt von hier aus einen Halbzug weiter
+      const s = reply.score, seen = s > MATE_BOUND ? -(s - 1) : s < -MATE_BOUND ? -(s + 1) : -s;
+      if (line.score - seen < V.drop) return;
+      line.score = line.raw = seen;
+      line.pv = [line.move].concat(reply.pv);
+      line.checked = true;
     }
 
     _remember(key, lines) {

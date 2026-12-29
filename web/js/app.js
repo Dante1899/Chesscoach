@@ -5301,7 +5301,7 @@
           },
         })),
       h('div', { class: 'h3', text: t('Über Schachcoach', 'About Schachcoach') }),
-      h('p', { class: 'help', text: t('Version 1.3.2. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3.2. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
+      h('p', { class: 'help', text: t('Version 1.3.3. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3.3. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
       h('p', { class: 'help', id: 'aboutStockfish', text: t('Analyse: Stockfish 19 Lite, ein eigenständiges, freies Schachprogramm (GNU General Public License 3). Es liegt unverändert bei; Lizenztext und Fundstelle des Quelltexts stehen im Ordner „stockfish“ der App und in der Datei README.', 'Analysis: Stockfish 19 Lite, an independent, free chess program (GNU General Public License 3). It is included unmodified; the license text and the location of its source code are in the app’s “stockfish” folder and in the README file.') }),
     ];
     dialogShell(d, 'settingsTitle', t('Einstellungen', 'Settings'), body, [

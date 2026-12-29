@@ -63,8 +63,10 @@ function client(f, extra) {
     const c = Sf.create(Object.assign({ transport: f.transport, onReady: () => { events.push('ready'); resolve({ c, events }); }, onUnavailable: (why) => { events.push('unavailable:' + why); resolve({ c, events }); } }, extra));
   });
 }
-const A = (moves, extra) => Object.assign({ start: C.START_FEN, moves, multipv: 3, timeMs: 1100, minDepth: 8, maxMs: 6000 }, extra);
-const E = (moves, move, extra) => Object.assign({ start: C.START_FEN, moves, move, timeMs: 450, minDepth: 8, maxMs: 4000 }, extra);
+// Die Gegenprobe (eine Suche je Linie von der Folgestellung aus) ist in den Abschnitten 1–10 abgeschaltet, damit dort
+// jede Suche einzeln nachvollziehbar bleibt; Abschnitt 11 prüft sie eigens.
+const A = (moves, extra) => Object.assign({ start: C.START_FEN, moves, multipv: 3, timeMs: 1100, minDepth: 8, maxMs: 6000, verify: false }, extra);
+const E = (moves, move, extra) => Object.assign({ start: C.START_FEN, moves, move, timeMs: 450, minDepth: 8, maxMs: 4000, verify: false }, extra);
 const goes = (f) => f.sent.filter((l) => l.startsWith('go'));
 
 (async () => {
@@ -303,6 +305,45 @@ const goes = (f) => f.sent.filter((l) => l.startsWith('go'));
     q3.ok && !q3.v.engine && live.status === 'off' && f4.closed && own3.calls[own3.calls.length - 1] === 'analyze:b1c3' && log3.join() === 'ready', log3.join());
   off.dispose();
   check('dispose: Weiche bleibt beim eigenen Rechenkern', off.engine === 'own' && off.status === 'off');
+
+  // --- 11. Gegenprobe: Jede Linie wird von der Stellung nach ihrem ersten Zug aus nachgerechnet ---
+  // Drehbuch: Von der Ausgangsstellung aus gilt e4 als glänzend (+6,00). Von der Stellung nach e4 aus sieht der Gegner
+  // aber +5,00 für sich – wie in der gemeldeten Partie, in der Stockfish 12. De1+?? empfahl und Lxe1 übersah.
+  const script = (reply) => (go, c, ff) => {
+    const at = ff.sent.slice().reverse().find((l) => l.startsWith('position')) || '';
+    const only = / searchmoves (\S+)/.exec(go);
+    if (/ e2e4$/.test(at)) { c.info(12, 1, reply, 'e7e5 g1f3'); c.best('e7e5'); }
+    else if (/ d2d4$/.test(at)) { c.info(12, 1, 'cp -35', 'd7d5 c2c4'); c.best('d7d5'); }
+    else if (/ g1f3$/.test(at)) { c.info(12, 1, 'cp 60', 'd7d5'); c.best('d7d5'); }
+    else if (only) { c.info(14, 1, 'cp 600', only[1] + ' a7a6'); c.best(only[1]); }
+    else { c.info(14, 1, 'cp 600', 'e2e4 a7a6'); c.info(14, 2, 'cp 40', 'd2d4 d7d5'); c.info(14, 3, 'cp 20', 'g1f3 d7d5'); c.best('e2e4'); }
+  };
+  const V = (o) => Object.assign({ verify: true, threat: false }, o);
+  f = fake({ onGo: script('cp 500') });
+  ({ c } = await client(f));
+  an = await c.request('analyze', A([], V()));
+  check('Gegenprobe: eine zusätzliche Suche je Linie, von der Stellung nach ihrem ersten Zug aus (MultiPV 1)',
+    goes(f).length === 4 && f.sent.filter((l) => l.startsWith('position')).join('|') === 'position startpos|position startpos moves e2e4|position startpos moves d2d4|position startpos moves g1f3'
+    && goes(f).slice(1).every((g) => g === 'go depth 12 movetime 500'), f.sent.filter((l) => /^position|^go/.test(l)).join(' | '));
+  check('… der widerlegte Zug verliert seinen Spitzenplatz und bekommt Bewertung und Fortsetzung der Gegenprobe',
+    an.lines.map((l) => l.move).join() === 'd2d4,g1f3,e2e4' && an.lines[2].score === -500 && an.lines[2].raw === -500 && an.lines[2].checked === true && an.lines[2].pv.join(' ') === 'e2e4 e7e5 g1f3',
+    an.lines.map((l) => `${l.move} ${l.score}`).join(', '));
+  check('… bestätigte Linien bleiben unverändert (kleine Abweichungen zählen nicht, nach oben wird nie gebessert)',
+    an.lines[0].score === 40 && !an.lines[0].checked && an.lines[0].pv.join(' ') === 'd2d4 d7d5' && an.lines[1].score === 20 && !an.lines[1].checked);
+  ev = await c.request('evalMove', E([], 'e2e4', { verify: true }));
+  check('evalMove: auch der gespielte Zug wird gegengeprüft; verglichen wird mit dem geprüften besten Zug',
+    ev.move === 'e2e4' && ev.score === -500 && ev.checked === true && ev.best.move === 'd2d4' && ev.best.score === 40, `${ev.score} / ${ev.best.move} ${ev.best.score}`);
+  f = fake({ onGo: script('mate 2') });
+  ({ c } = await client(f));
+  an = await c.request('analyze', A([], V()));
+  check('Gegenprobe findet ein Matt des Gegners: aus unserer Sicht Matt in zwei Zügen gegen uns', an.lines[2].move === 'e2e4' && an.lines[2].score === -Sf.MATE + 4 && Co.mateIn(an.lines[2].score) === -2, String(an.lines[2].score));
+  f = fake({ onGo: script('cp 500') });
+  ({ c } = await client(f, { limits: { verify: { max: 1 } } }));
+  an = await c.request('analyze', A([], V()));
+  check('Die Zahl der Gegenproben ist einstellbar (hier nur die beste Linie)', goes(f).length === 2 && an.lines.map((l) => l.move).join() === 'd2d4,g1f3,e2e4');
+  an = await c.request('analyze', A(['g1f3', 'g8f6'], V({ multipv: 1 })));
+  const lastPos = f.sent.filter((l) => l.startsWith('position')).slice(-1)[0];
+  check('Mit Zugliste wird der Zug an die Liste angehängt', lastPos === 'position startpos moves g1f3 g8f6 e2e4' && an.lines[0].score === -500, lastPos);
 
   console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen.` : 'Alle Prüfungen bestanden.');
   process.exit(failed ? 1 : 0);

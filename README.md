@@ -168,6 +168,10 @@ Auf älteren Systemen (etwa macOS 12) startet Stockfish nicht; die App merkt das
 Sekunden selbst und der Coach rechnet dann mit dem eigenen Rechenkern weiter. Alles andere
 funktioniert unverändert.
 
+Jeder Vorschlag von Stockfish wird gegengeprüft: Die App lässt die Stellung nach dem Zug noch
+einmal aus Sicht des Gegners rechnen. Fällt das deutlich schlechter aus, gilt die Gegenprobe –
+so empfiehlt der Coach kein „Opfer“, das einfach geschlagen wird.
+
 ## Als App bauen (Mac, iPad, iPhone)
 
 1. `native/SchachCoach.xcodeproj` in Xcode öffnen.

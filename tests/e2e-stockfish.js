@@ -233,6 +233,32 @@ async function main() {
       check(`${L}: chance meldet das Matt in einem Zug`, r.chance && r.chance.uci === 'h5f7' && (lang === 'de' ? /setzt matt/.test(r.chance.text) : /checkmate/.test(r.chance.text)), r.chance ? r.chance.text : 'keine Chance');
     }
 
+    // --- 5b. Gegenprobe an einer gemeldeten Stellung (Evans-Gambit nach 11…Lf5) ---
+    // Von der Ausgangsstellung aus hält Stockfish 12. De1+ bis Tiefe 16 für den besten Zug – dabei schlägt der Läufer
+    // von a5 aus einfach die Dame. Die Gegenprobe (Suche von der Stellung nach dem Zug aus) muss das auffangen.
+    {
+      const QE1 = 'r2qk2r/ppp2ppp/2n5/bB1n1b2/3P4/B4N2/P4PPP/RN1Q1RK1 w kq - 1 12';
+      const q = await p.evaluate(async (fen) => {
+        const C = SC.Chess, Co = SC.Coach, pos = new C.Position(fen);
+        const base = { start: fen, moves: [], multipv: 3, timeMs: 1100, minDepth: 8, maxMs: 6000 };
+        await H.sf.request('reset');       // leerer Speicher wie beim ersten Blick auf die Stellung – dann tritt der Fehlgriff auf
+        const raw = await H.sf.request('analyze', Object.assign({ verify: false, threat: false }, base));
+        await H.sf.request('reset');
+        const an = await H.sf.request('analyze', base);
+        const plan = Co.buildPlan({ pos, book: null, analysis: an, userSide: pos.side, ply: 22, opening: null });
+        const played = await H.sf.request('evalMove', { start: fen, moves: [], move: 'd1e1', timeMs: 450, minDepth: 8, maxMs: 4000 });
+        const fb = Co.judgeMove({ pos, move: pos.moveFromUci('d1e1'), entry: null, bookEntries: [], analysis: an, played, userSide: pos.side, ply: 22, opening: null });
+        const line = an.lines.find((l) => l.move === 'd1e1') || null;
+        return { rawTop: raw.lines[0].move, rawScore: raw.lines[0].score, top: an.lines[0].move, topScore: an.lines[0].score, line: line && { score: line.score, checked: !!line.checked, pv: line.pv.slice(0, 2).join(' ') },
+          cands: plan.candidates.map((c) => c.uci), played: played.score, playedChecked: !!played.checked, best: played.best && played.best.move, quality: fb.quality };
+      }, QE1);
+      if (q.rawTop !== 'd1e1') console.log('     Hinweis: Ohne Gegenprobe wählt dieses Stockfish hier nicht mehr De1+ – die Stellung prüft die Gegenprobe dann nicht mehr scharf.');
+      console.log(`     ohne Gegenprobe: ${q.rawTop} ${q.rawScore}; mit Gegenprobe: ${q.top} ${q.topScore}; De1+ ${q.line ? q.line.score : '(nicht mehr unter den Linien)'}; gespielt: ${q.played} → ${q.quality}`);
+      check('Gegenprobe: 12. De1+?? ist nicht mehr der beste Zug und kein Vorschlag des Coachs', q.top !== 'd1e1' && ['b5c6', 'd1a4'].includes(q.top) && q.topScore > 300 && !q.cands.includes('d1e1'), `${q.top} ${q.topScore}; ${q.cands.join(' ')}`);
+      check('… wo der Zug noch unter den Linien steht, mit der Widerlegung Lxe1 und klar im Minus', !q.line || (q.line.checked && q.line.score < -200 && q.line.pv === 'd1e1 a5e1'), JSON.stringify(q.line));
+      check('… und wer ihn spielt, bekommt ihn als groben Fehler erklärt (Vergleich mit dem geprüften besten Zug)', q.played < -200 && q.best !== 'd1e1' && q.quality === 'blunder', `${q.played} ${q.best} ${q.quality}`);
+    }
+
     // --- 6. Vergleich mit dem eigenen Rechenkern auf Stellungen aus dem Messsatz ---
     const all = JSON.parse(fs.readFileSync(path.join(__dirname, 'bench-positions.json'), 'utf8')).positions;
     const step = Math.max(1, Math.floor(all.length / N_POS));
