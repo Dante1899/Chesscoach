@@ -20,7 +20,7 @@ const state = (p) => p.evaluate(() => window.SchachCoach.state());
     return p;
   };
   // (a) Umwandlung
-  const saved = { v: 1, settings: { side: 'w', openingId: 'frei', level: 1, coach: 'full', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, split: 57 },
+  const saved = { v: 1, settings: { side: 'w', openingId: 'frei', level: 1, coach: 'full', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, split: 57, onboarded: true },
     game: { start: 'x', moves: ['e2e4', 'd7d5', 'e4d5', 'c7c6', 'd5c6', 'g8f6', 'c6b7', 'b8d7'], turns: {}, fb: {}, evals: {}, result: null, userSide: 0, openingId: 'frei', level: 1, flipped: false } };
   let p = await mk(`localStorage.setItem('schachcoach.v1', ${JSON.stringify(JSON.stringify(saved))})`);
   let s = await state(p);
@@ -81,7 +81,7 @@ const state = (p) => p.evaluate(() => window.SchachCoach.state());
   check('Zustand aus der Wiederaufnahme-Schnittstelle', await p.evaluate(() => typeof window.__snap === 'function' && window.__snap().game.moves.length === 8));
   await p.close();
   // (i) Modus „Vorschlagen“: erst vorschlagen, dann bestätigen oder die Alternative nehmen
-  const proposeSettings = { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'propose', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, split: 57 } };
+  const proposeSettings = { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'propose', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, split: 57, onboarded: true } };
   p = await mk(`localStorage.setItem('schachcoach.v1', ${JSON.stringify(JSON.stringify(proposeSettings))})`);
   await p.waitForSelector('.board.interactive');
   if (await p.$('dialog[open]')) await p.keyboard.press('Escape');

@@ -215,8 +215,19 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
   p = await mk({ store: { v: 1, settings: OLD } });
   await p.waitForFunction(() => window.SchachCoach.state().game.moves.length >= 1 && document.querySelector('.board.interactive'), null, { timeout: 30000 });
   s = await state(p);
-  check('Gespeicherte Einstellungen aus einer älteren Fassung: keine Begrüßung', !(await welcomeOpen(p)) && !(await p.$('dialog[open]')) && s.settings.onboarded === true && s.settings.about === null
-    && same(s.settings, { side: 'b', openingId: 'caro-kann', level: 4, coach: 'ask', loyalty: 'mid' }));
+  // Wer die App schon vor dem Einstieg benutzt hat, bekommt die vier Fragen einmal angeboten – als Neuerung, nicht als Begrüßung
+  check('Gespeicherte Einstellungen aus einer älteren Fassung: Die Fragen erscheinen einmal, als Neuerung angekündigt', (await welcomeOpen(p)) && s.settings.onboarded === false && s.settings.about === null
+    && same(s.settings, { side: 'b', openingId: 'caro-kann', level: 4, coach: 'ask', loyalty: 'mid' })
+    && (await p.textContent('#welcomeTitle')) === 'Neu: Empfehlung für dich' && /Deine Einstellungen und dein Lernstand bleiben/.test(await text(p, '#dlgWelcome')) && (await p.textContent('#welcomeSkip')) === 'Überspringen',
+    await p.textContent('#welcomeTitle'));
+  const movesOld = s.game.moves.join(' ');
+  await p.click('#welcomeSkip');
+  await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+  s = await state(p);
+  check('… „Überspringen“ lässt Einstellungen und Partie, wie sie waren', s.settings.onboarded === true && s.settings.about === null && same(s.settings, { side: 'b', openingId: 'caro-kann', level: 4, coach: 'ask', loyalty: 'mid' })
+    && s.game.moves.join(' ') === movesOld && !!(await p.$('.board.interactive')));
+  await reloadSaved(p);
+  check('… und danach wird nicht noch einmal gefragt', !(await welcomeOpen(p)) && !(await p.$('dialog[open]')));
   await p.context().close();
   p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { onboarded: true, about: { experience: '<img src=x>', goal: 'openings', style: 'calm', side: 'w' }, snooze: { mode: 'x', 'level-up': -5, fremd: 7 }, coachSince: 'gestern' }) } });
   s = await state(p);
@@ -224,13 +235,13 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
   await p.context().close();
   p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { onboarded: 'nein', about: { experience: 'club', goal: 'play', style: 'attack', side: 'b' } }) } });
   s = await state(p);
-  check('Nur ein ausdrückliches „noch nicht gezeigt“ öffnet die Begrüßung; gültige Angaben bleiben', !(await welcomeOpen(p)) && s.settings.onboarded === true && s.settings.about.experience === 'club');
+  check('Nur ein ausdrückliches „schon gezeigt“ unterdrückt den Einstieg; gültige Angaben bleiben', (await welcomeOpen(p)) && s.settings.onboarded === false && s.settings.about.experience === 'club');
   await p.context().close();
 
   // ---------- (e) Vorschläge des Coachs nach einer Partie ----------
   const NOW = Date.now(), HOUR = 3600000;
   const archive = (list, level) => ({ v: 1, bank: [], drills: {}, games: list.map((code, i) => ({ id: 'x' + i, t: NOW - (list.length - i) * HOUR, op: 'italienisch', side: 0, level, res: code[0], acc: +code.slice(1), n: 30, book: 6, mis: 1, bl: 0 })) });
-  const seeded = (settings, games, level, opts) => mk(Object.assign({ store: { v: 1, settings: Object.assign({ side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, lang: 'de' }, settings), profile: archive(games, level) } }, opts));
+  const seeded = (settings, games, level, opts) => mk(Object.assign({ store: { v: 1, settings: Object.assign({ side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, lang: 'de', onboarded: true }, settings), profile: archive(games, level) } }, opts));
   const resign = async (q) => {
     await q.waitForSelector('.board.interactive');
     await q.click('#btnResign');
@@ -369,7 +380,7 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
     await clean(p, `${name}: „Neue Partie“ ohne deutsche Texte`);
     await p.context().close();
   }
-  p = await mk({ locale: 'en-US', store: { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'dark', arrows: true, evalbar: true, sound: false, split: 57, lang: 'en' }, profile: archive(['l60', 'w80', 'w78', 'w84'], 2) } });
+  p = await mk({ locale: 'en-US', store: { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'dark', arrows: true, evalbar: true, sound: false, split: 57, lang: 'en', onboarded: true }, profile: archive(['l60', 'w80', 'w78', 'w84'], 2) } });
   await resign(p);
   await p.waitForSelector('#adviceCard');
   t = await text(p, '#adviceCard');
@@ -381,7 +392,7 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
   await p.context().close();
 
   // ---------- (h) „Gespeicherte Daten löschen“ beginnt wieder mit der Begrüßung ----------
-  p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { side: 'w', openingId: 'london', about: A1 }) } });
+  p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { side: 'w', openingId: 'london', about: A1, onboarded: true }) } });
   await p.click('#btnSettings');
   await p.click('#btnReset');
   await p.waitForSelector('#dlgConfirm[open]');

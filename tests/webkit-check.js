@@ -27,6 +27,9 @@ async function wd(method, path, body) {
     const js = (script, args) => wd('POST', S + '/execute/sync', { script, args: args || [] });
     await wd('POST', S + '/url', { url: URL0 });
     await sleep(3000);
+    // Erster Start in einem frischen Profil: Der Einstieg mit den vier Fragen muss auch in WebKit erscheinen
+    const first = await js("var d = document.querySelector('#dlgWelcome[open]'); return { fresh: !localStorage.getItem('schachcoach.v1') || !JSON.parse(localStorage.getItem('schachcoach.v1')).settings.onboarded, open: !!d, questions: d ? d.querySelectorAll('fieldset').length : 0 };");
+    if (first.fresh) check(first.open && first.questions === 4, 'Erster Start: Einstieg mit vier Fragen erscheint');
     if (await js("return !!document.querySelector('dialog[open]')")) { await js("document.querySelector('dialog[open]').close()"); await sleep(300); }
     // Die Prüfungen unten erwarten deutsche Texte; nebenbei zeigt sich, dass das Umschalten auch in WebKit klappt
     const langs = await js("var a = window.SchachCoach.language('en'); var en = document.getElementById('tabPlan').textContent; var b = window.SchachCoach.language('de'); return { a: a, b: b, en: en, de: document.getElementById('tabPlan').textContent, html: document.documentElement.lang }");

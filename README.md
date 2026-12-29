@@ -14,7 +14,9 @@ document is written in German.
 - **Einstieg mit Empfehlung**: Beim ersten Start stellt die App vier kurze Fragen (Erfahrung,
   Übungsziel, Spielstil, Farbe) und schlägt daraus Eröffnung, Spielstärke, Coaching-Modus und die
   Häufigkeit der Vorausdenken-Fragen vor – mit Begründung, alles änderbar, jederzeit überspringbar
-  und später unter Einstellungen wiederholbar.
+  und später unter Einstellungen („Empfehlung für mich“) wiederholbar. Wer die App schon in einer
+  älteren Fassung benutzt hat, bekommt die Fragen nach dem Update einmal angeboten; Einstellungen
+  und Lernstand bleiben dabei unverändert, solange nichts übernommen wird.
 - **Zweigeteiltes Fenster**: Brett links, Coaching rechts. Die Trennlinie lässt sich verschieben,
   auf dem iPhone liegen beide Bereiche untereinander.
 - **18 voreinstellbare Strategien** aus bekannten Eröffnungen, jeweils mit Grundidee, typischen

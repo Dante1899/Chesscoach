@@ -319,8 +319,9 @@
     if (typeof raw.sound === 'boolean') s.sound = raw.sound;
     if (ANALYSIS_MODES.includes(raw.analysis)) s.analysis = raw.analysis;
     if (typeof raw.split === 'number' && raw.split >= 35 && raw.split <= 72) s.split = raw.split;
-    // Spielstände aus der Zeit vor der Begrüßung kennen das Feld nicht: Wer schon Einstellungen hat, wird nicht gefragt
-    s.onboarded = raw.onboarded !== false;
+    // Spielstände aus der Zeit vor dem Einstieg kennen das Feld nicht: Auch wer schon Einstellungen hat, bekommt die vier
+    // Fragen einmal angeboten (siehe start) – sonst erführe er nie, dass es sie gibt
+    s.onboarded = raw.onboarded === true;
     s.about = Advisor.sanitize(raw.about);
     s.snooze = Advisor.sanitizeSnooze(raw.snooze);
     if (Number.isFinite(raw.coachSince) && raw.coachSince > 0 && raw.coachSince <= 1e14) s.coachSince = Math.round(raw.coachSince);
@@ -5393,7 +5394,7 @@
     const d = $('dlgWelcome');
     if (W) return;
     opts = opts || {};
-    W = { first: !!opts.first, origin: opts.origin || '', draft: opts.draft || null, step: 'ask', answers: Object.assign({}, opts.first ? null : S.about), incomplete: false, next: null, drawn: '' };
+    W = { first: !!opts.first, returning: !!opts.returning, origin: opts.origin || '', draft: opts.draft || null, step: 'ask', answers: Object.assign({}, opts.first ? null : S.about), incomplete: false, next: null, drawn: '' };
     drawWelcome();
     d.addEventListener('close', welcomeClosed, { once: true });
     d.addEventListener('cancel', welcomeCancelled); // dieselbe Funktion: wird nur einmal angemeldet
@@ -5479,8 +5480,8 @@
             q.id === 'side' && o.id !== 'any' ? h('span', { class: 'player-dot ' + o.id }) : null,
             loc(o.label)))))));
       if (w.incomplete) for (const id of Advisor.missing(w.answers)) fields[Advisor.QUESTIONS.findIndex((q) => q.id === id)].classList.add('field-missing');
-      dialogShell(d, 'welcomeTitle', w.first ? t('Willkommen bei Schachcoach', 'Welcome to Schachcoach') : t('Empfehlung für dich', 'A recommendation for you'), [
-        h('p', { class: 'prose', text: (w.first ? t('Schön, dass du da bist. ', 'Good to have you here. ') : '')
+      dialogShell(d, 'welcomeTitle', w.first && !w.returning ? t('Willkommen bei Schachcoach', 'Welcome to Schachcoach') : w.returning ? t('Neu: Empfehlung für dich', 'New: a recommendation for you') : t('Empfehlung für dich', 'A recommendation for you'), [
+        h('p', { class: 'prose', text: (w.returning ? t('Deine Einstellungen und dein Lernstand bleiben, wie sie sind, solange du nichts übernimmst. ', 'Your settings and your progress stay as they are unless you accept the suggestion. ') : w.first ? t('Schön, dass du da bist. ', 'Good to have you here. ') : '')
           + t('Vier kurze Fragen, dann schlägt dir der Coach eine passende Einstellung vor: Farbe, Eröffnung, Stärke des Computers und Art des Coachings. Du kannst alles jederzeit ändern.',
             'Four short questions, then the coach suggests a setup that fits you: color, opening, strength of the computer and type of coaching. You can change everything at any time.') }),
         note, ...fields,
@@ -5619,8 +5620,8 @@
     applyTheme(); applySplit();
     if (!stored || !stored.game || !restoreGame(stored)) newGame();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
-    // Erster Start (noch keine Einstellungen gespeichert, Begrüßung noch nicht erledigt): Einstieg mit Empfehlung
-    if (!S.onboarded) openWelcome({ first: true });
+    // Einstieg mit Empfehlung: beim ersten Start – und einmal für alle, die die App schon vor dem Einstieg benutzt haben
+    if (!S.onboarded) openWelcome({ first: true, returning: !!(stored && stored.settings) });
   }
 
   window.SchachCoach = {
