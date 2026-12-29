@@ -276,6 +276,7 @@ node tests/e2e-predict.js    # Vorausdenken-Fragen in der Partie
 node tests/e2e-traps.js      # Fallen-Training und Fallenhinweise in der Partie
 node tests/e2e-import.js     # eigene Partie einlesen, analysieren, Fehler übernehmen
 node tests/e2e-endgames.js   # Endspiel-Lektionen
+node tests/e2e-chance.js     # Chance vor Plan, Wortwahl bei gefesseltem Verteidiger
 node tests/e2e-stockfish.js  # das mitgelieferte Stockfish im Browser, Ausfall und Rückfall
 node tests/bench-stockfish-wasm.js # Urteilsqualität mit dem mitgelieferten Stockfish messen
 node tests/bench-stockfish.js  # Urteilsqualität gegen Stockfish messen (benötigt stockfish; dauert Minuten)

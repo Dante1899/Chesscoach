@@ -457,6 +457,9 @@
       if (turn.plan.source !== 'book') {
         turn.plan = planFor({ pos: G.pos, book: G.book, analysis: an, userSide: G.userSide, ply, opening: G.opening });
       }
+      // Liegt etwas Konkretes in der Stellung – eine Chance oder eine Drohung –, geht das vor: Dann wird nicht nach dem
+      // allgemeinen Plan gefragt (die Antwort „Entwicklung abschließen“ wäre richtig und trotzdem irreführend)
+      if (planQuiz() && (turn.chance || turn.threat || tacticalMoment(G.pos, an, G.userSide))) G.quiz = null;
       if (G.quiz) openPlanQuiz(ply);
       // nur Coach-Bereich und Pfeile auffrischen: eine laufende Figurenauswahl bleibt erhalten
       renderOverlay(); renderEval(); renderCoach();
@@ -935,6 +938,26 @@
     if (!built) return;
     const why = pq.keys.length ? 'change' : G.book && ply < 30 ? 'exit' : 'first';
     G.quiz = { kind: 'plan', state: 'wait', ply, key, opts: built.options, why, fresh: false };
+  }
+
+  /**
+   * Entscheidet in dieser Stellung die Taktik – ein Matt, ein Figurengewinn, eine eigene hängende Figur oder ein Zug, der
+   * klar besser ist als alle anderen? Dann wäre die Frage nach dem allgemeinen Plan fehl am Platz.
+   */
+  function tacticalMoment(pos, an, userSide) {
+    const lines = (an && an.lines) || [], best = lines[0];
+    if (!best) return false;
+    try {
+      if (Coach.mateIn(best.score) !== 0) return true;
+      if (lines[1] && best.score - lines[1].score >= 150) return true;
+      if (Coach.hangingPieces(pos, userSide).some((x) => x.type !== C.PAWN)) return true;
+      const m = pos.moveFromUci(best.move);
+      if (m && C.mCap(m)) {
+        const f = Coach.facts(pos, m);
+        if ((f.capKind === 'free' || f.capKind === 'plain') && f.cap !== C.PAWN) return true;
+      }
+    } catch (err) { /* im Zweifel wird gefragt */ }
+    return false;
   }
 
   /** Beschriftung einer Planart in der Stellung, in der gefragt wurde (allgemein gehalten, ohne Felder). */
@@ -1548,8 +1571,16 @@
       card.appendChild(h('div', { class: 'alert', role: 'note', 'data-note': 'trap-warn' },
         h('p', { text: t('Achtung, hier gibt es eine bekannte Falle – prüfe deinen Zug genau.', 'Careful, there is a well-known trap here – check your move closely.') })));
     }
-    if (plan.source !== 'pending' && (S.coach !== 'errors' || G.hint > 0)) card.appendChild(h('p', { text: plan.intro }));
     const show = revealed();
+    if (plan.source !== 'pending' && (S.coach !== 'errors' || G.hint > 0)) {
+      // eine Chance geht dem allgemeinen Plan vor – sonst stünde hier „Entwicklung abschließen“ neben einem Figurengewinn
+      if (turn.chance && turn.ply === G.moves.length && G.pos.side === G.userSide) {
+        card.appendChild(h('p', { class: 'plan-first', 'data-note': 'chance-first', text: show && turn.chance.sanDe
+          ? t(`Zuerst die Chance nutzen: ${turn.chance.sanDe}. Der allgemeine Plan kommt erst danach.`, `Take the chance first: ${turn.chance.sanDe}. The general plan comes after that.`)
+          : t('Zuerst die Chance nutzen (siehe oben). Der allgemeine Plan kommt erst danach.', 'Take the chance first (see above). The general plan comes after that.') }));
+      }
+      card.appendChild(h('p', { text: plan.intro }));
+    }
     if (plan.source === 'pending') {
       card.appendChild(h('p', { class: 'muted thinking', text: t('Der Coach rechnet die Stellung durch', 'The coach is calculating the position') }));
     } else if (show) {
@@ -5263,7 +5294,7 @@
           },
         })),
       h('div', { class: 'h3', text: t('Über Schachcoach', 'About Schachcoach') }),
-      h('p', { class: 'help', text: t('Version 1.3.1. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3.1. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
+      h('p', { class: 'help', text: t('Version 1.3.2. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3.2. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
       h('p', { class: 'help', id: 'aboutStockfish', text: t('Analyse: Stockfish 19 Lite, ein eigenständiges, freies Schachprogramm (GNU General Public License 3). Es liegt unverändert bei; Lizenztext und Fundstelle des Quelltexts stehen im Ordner „stockfish“ der App und in der Datei README.', 'Analysis: Stockfish 19 Lite, an independent, free chess program (GNU General Public License 3). It is included unmodified; the license text and the location of its source code are in the app’s “stockfish” folder and in the README file.') }),
     ];
     dialogShell(d, 'settingsTitle', t('Einstellungen', 'Settings'), body, [

@@ -1076,6 +1076,17 @@
       else if (net <= -100) f.capKind = 'risky';
       else if (net < 100) f.capKind = 'trade';
       else f.capKind = 'plain';
+      // Niemand darf zurückschlagen, obwohl eine gegnerische Figur auf das Feld zielt: Dann ist die geschlagene Figur nicht
+      // „ungedeckt“, sondern ihr Verteidiger gefesselt – oder es ist der König, der nicht auf ein gedecktes Feld darf.
+      if (f.capKind === 'free' && !ep) {
+        const seen = pos.attackers(to, opp);
+        if (seen.length) {
+          const guard = seen.filter((s) => (pos.board[s] & 7) !== KING).sort((x, y) => VALUE[pos.board[x] & 7] - VALUE[pos.board[y] & 7])[0];
+          // bei einem Schach von anderswo (Abzugs- oder Doppelschach) ist der Verteidiger nicht gefesselt, sondern das Schach geht vor
+          const otherCheck = f.check && pos.attackers(pos.king[opp], mover).some((s) => s !== to);
+          f.capGuard = otherCheck ? { kind: 'check' } : guard !== undefined ? { kind: 'pinned', sq: guard, type: pos.board[guard] & 7 } : { kind: 'king' };
+        }
+      }
     }
     // neu angegriffene Figuren, bei denen der Angriff ernst zu nehmen ist
     const hitAfter = isCastle ? [] : attacksFrom(after, to);
@@ -1242,6 +1253,16 @@
         const won = recaptureWins(f);
         out.push(tx(`schlägt auf ${where} zurück`, `recaptures on ${where}`) + (won ? tx(` und bekommt so ${pieceName(f.cap, 'acc', 'def')} für ${pieceName(f.lastCap, 'acc', 'def')}`,
           ` and so gets ${pieceEn(f.cap, 'ein')} for ${pieceEn(f.lastCap, 'ein')}`) : ''));
+      }
+      else if (f.capKind === 'free' && f.cap !== PAWN && f.capGuard) {
+        // die Figur sieht gedeckt aus, zurückschlagen darf aber niemand – der Grund gehört dazu, sonst wirkt der Hinweis falsch
+        const g = f.capGuard;
+        const why = g.kind === 'pinned'
+          ? tx(`${pieceName(g.type, 'nom', targetDet)} auf ${C.sqName(g.sq)} ist gefesselt und darf nicht zurückschlagen`, `${pieceEn(g.type, targetDet)} on ${C.sqName(g.sq)} is pinned and cannot recapture`)
+          : g.kind === 'king'
+            ? tx(`${pieceName(KING, 'nom', targetDet)} darf nicht zurückschlagen, weil das Feld gedeckt ist`, `${pieceEn(KING, targetDet)} cannot recapture because the square is protected`)
+            : tx('zurückschlagen ist wegen des Schachs nicht möglich', 'recapturing is not possible because of the check');
+        out.push(tx(`schlägt ${tgt(f.cap, f.capSq)} (${why})`, `captures ${tgt(f.cap, f.capSq)} (${why})`));
       }
       else if (f.capKind === 'free' && f.cap !== PAWN) out.push(tx(`schlägt ${looseName(f.cap, targetDet)} auf ${where}`, `captures ${looseName(f.cap, targetDet)} on ${where}`));
       else if (f.capKind === 'trade' && f.cap === f.t) out.push(tx(`tauscht ${SAME_TYPE_TRADE[f.t]} auf ${where}${simplify}`, `trades ${PLURAL_EN[f.t]} on ${where}`));

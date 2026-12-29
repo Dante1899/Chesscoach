@@ -720,3 +720,6 @@ p.plan-traps { font-family: var(--font-ui); font-size: 15.5px; font-weight: 600;
   .eg .h2 { font-size: 20px; }
   .eg .taglist { margin: 4px 0 6px; gap: 4px; }
 }
+
+/* Plan-Karte: Eine Chance geht dem allgemeinen Plan vor */
+.plan-first { font-weight: 600; }
