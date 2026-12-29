@@ -30,7 +30,7 @@ const germanLines = async (p) => {
 };
 const KEY = 'schachcoach.v1';
 const T0 = Date.now();
-const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'off', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, onboarded: true };
+const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'off', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, intro: 1 };
 /** Laufende Partie, die während der Lektionen gesichert bleibt: Weiß (der Lernende) ist am Zug. */
 const RUNNING = ['e2e4', 'e7e5', 'g1f3', 'b8c6'];
 const LESSONS = ['ladder', 'queen', 'rook', 'square', 'pawn', 'draw'];

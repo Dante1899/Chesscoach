@@ -24,7 +24,7 @@ const germanLines = async (p) => {
 const clean = async (p, name) => { const g = await germanLines(p); check(name, g.length === 0, g.slice(0, 4).join(' ¦ ')); };
 const KEY = 'schachcoach.v1';
 const T0 = Date.now(), DAY = 86400000;
-const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'mid', theme: 'auto', arrows: true, evalbar: true, sound: false, split: 57, onboarded: true };
+const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'mid', theme: 'auto', arrows: true, evalbar: true, sound: false, split: 57, intro: 1 };
 
 (async () => {
   const b = await chromium.launch();

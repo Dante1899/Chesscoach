@@ -25,7 +25,7 @@ const germanLines = async (p) => {
 };
 const KEY = 'schachcoach.v1';
 const T0 = Date.now(), DAY = 86400000;
-const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'often', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, onboarded: true };
+const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'often', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, intro: 1 };
 const IT = ['italienisch-blackburne', 'italienisch-legal', 'italienisch-philidor-dd5', 'italienisch-ungarisch-dh5'];
 
 // Texte der Oberfläche, die die Prüfungen erwarten – je Sprache

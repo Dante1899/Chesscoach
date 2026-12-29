@@ -8,7 +8,7 @@ const state = (p) => p.evaluate(() => window.SchachCoach.state());
   const b = await chromium.launch();
   const errs = [];
   const mk = async (settings) => {
-    const store = { v: 1, settings: Object.assign({ side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, onboarded: true }, settings || {}) };
+    const store = { v: 1, settings: Object.assign({ side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, intro: 1 }, settings || {}) };
     const c = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'de-DE' });
     await c.addInitScript(`if (!localStorage.getItem('schachcoach.v1')) localStorage.setItem('schachcoach.v1', ${JSON.stringify(JSON.stringify(store))})`);
     const p = await c.newPage();

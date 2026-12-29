@@ -32,7 +32,7 @@ const germanLines = async (p) => {
   return Array.from(new Set(lines.map((l) => l.trim()).filter((l) => l && GERMAN.test(l.replace(PROPER, '')))));
 };
 const KEY = 'schachcoach.v1';
-const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'off', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, onboarded: true };
+const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'off', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, intro: 1 };
 const FX = path.join(__dirname, 'fixtures');
 const fx = (name) => fs.readFileSync(path.join(FX, name), 'utf8');
 /** Rechenbudget der Tests: wenige Hundertstelsekunden je Stellung. */

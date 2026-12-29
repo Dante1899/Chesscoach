@@ -143,7 +143,7 @@
    * Einstieg: `onboarded` (Begrüßung wurde gezeigt), `about` (Antworten auf die vier Fragen oder null),
    * `snooze` (abgelehnte Vorschläge des Coachs), `coachSince` (seit wann der Coaching-Modus gilt).
    */
-  const defaults = () => Object.assign({}, DEFAULTS, { lang: I18n.detect(), onboarded: false, about: null, snooze: {}, coachSince: 0 });
+  const defaults = () => Object.assign({}, DEFAULTS, { lang: I18n.detect(), onboarded: false, intro: 0, about: null, snooze: {}, coachSince: 0 });
   let S = defaults();
   let G = null;
   /** Lernstand: Partiearchiv, Fehlersammlung, Übungsergebnisse (siehe profile.js). */
@@ -319,10 +319,13 @@
     if (typeof raw.sound === 'boolean') s.sound = raw.sound;
     if (ANALYSIS_MODES.includes(raw.analysis)) s.analysis = raw.analysis;
     if (typeof raw.split === 'number' && raw.split >= 35 && raw.split <= 72) s.split = raw.split;
-    // Spielstände aus der Zeit vor dem Einstieg kennen das Feld nicht: Auch wer schon Einstellungen hat, bekommt die vier
-    // Fragen einmal angeboten (siehe start) – sonst erführe er nie, dass es sie gibt
-    s.onboarded = raw.onboarded === true;
     s.about = Advisor.sanitize(raw.about);
+    // Der Einstieg gilt nur als erledigt, wenn die vier Fragen wirklich gezeigt wurden (`intro`, gesetzt beim Schließen des
+    // Einstiegs) oder beantwortet sind. Dem älteren Feld `onboarded` aus dem Speicher wird nicht geglaubt: Eine frühere
+    // Fassung hat es bei vorhandenen Einstellungen gesetzt, ohne die Fragen je zu zeigen. Wer die App schon länger benutzt,
+    // bekommt die Fragen deshalb einmal angeboten (siehe start).
+    s.intro = (raw.intro === 1 || s.about) ? 1 : 0;
+    s.onboarded = s.intro === 1;
     s.snooze = Advisor.sanitizeSnooze(raw.snooze);
     if (Number.isFinite(raw.coachSince) && raw.coachSince > 0 && raw.coachSince <= 1e14) s.coachSince = Math.round(raw.coachSince);
     return s;
@@ -5260,7 +5263,7 @@
           },
         })),
       h('div', { class: 'h3', text: t('Über Schachcoach', 'About Schachcoach') }),
-      h('p', { class: 'help', text: t('Version 1.3. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
+      h('p', { class: 'help', text: t('Version 1.3.1. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3.1. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
       h('p', { class: 'help', id: 'aboutStockfish', text: t('Analyse: Stockfish 19 Lite, ein eigenständiges, freies Schachprogramm (GNU General Public License 3). Es liegt unverändert bei; Lizenztext und Fundstelle des Quelltexts stehen im Ordner „stockfish“ der App und in der Datei README.', 'Analysis: Stockfish 19 Lite, an independent, free chess program (GNU General Public License 3). It is included unmodified; the license text and the location of its source code are in the app’s “stockfish” folder and in the README file.') }),
     ];
     dialogShell(d, 'settingsTitle', t('Einstellungen', 'Settings'), body, [
@@ -5415,7 +5418,7 @@
     const w = W;
     if (!w) return;
     W = null;
-    S.onboarded = true;
+    S.onboarded = true; S.intro = 1;
     save();
     if (w.next) w.next();
     else if (w.origin === 'setup') openSetup(null, w.draft); // zurück dorthin, wo die Frage herkam

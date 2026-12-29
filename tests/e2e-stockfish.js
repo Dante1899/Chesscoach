@@ -403,7 +403,7 @@ async function main() {
       page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
       page.on('pageerror', (e) => errs.push('Seitenfehler: ' + e.message));
       await page.goto(base.replace('sf-harness.html', 'index.html'));
-      await page.evaluate(() => { localStorage.setItem('schachcoach.v1', JSON.stringify({ v: 1, settings: { lang: 'de', openingId: 'frei', onboarded: true } })); });
+      await page.evaluate(() => { localStorage.setItem('schachcoach.v1', JSON.stringify({ v: 1, settings: { lang: 'de', openingId: 'frei', intro: 1 } })); });
       await page.reload();
       await page.waitForFunction(() => window.SchachCoach && window.SchachCoach.state().game);
       return page;

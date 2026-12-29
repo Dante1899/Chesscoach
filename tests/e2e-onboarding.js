@@ -229,19 +229,29 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
   await reloadSaved(p);
   check('… und danach wird nicht noch einmal gefragt', !(await welcomeOpen(p)) && !(await p.$('dialog[open]')));
   await p.context().close();
-  p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { onboarded: true, about: { experience: '<img src=x>', goal: 'openings', style: 'calm', side: 'w' }, snooze: { mode: 'x', 'level-up': -5, fremd: 7 }, coachSince: 'gestern' }) } });
+  p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { intro: 1, about: { experience: '<img src=x>', goal: 'openings', style: 'calm', side: 'w' }, snooze: { mode: 'x', 'level-up': -5, fremd: 7 }, coachSince: 'gestern' }) } });
   s = await state(p);
   check('Beschädigte Angaben werden beim Laden verworfen', s.settings.about === null && JSON.stringify(s.settings.snooze) === '{}' && s.settings.coachSince === 0 && !(await welcomeOpen(p)), JSON.stringify([s.settings.about, s.settings.snooze, s.settings.coachSince]));
   await p.context().close();
   p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { onboarded: 'nein', about: { experience: 'club', goal: 'play', style: 'attack', side: 'b' } }) } });
   s = await state(p);
-  check('Nur ein ausdrückliches „schon gezeigt“ unterdrückt den Einstieg; gültige Angaben bleiben', (await welcomeOpen(p)) && s.settings.onboarded === false && s.settings.about.experience === 'club');
+  check('Beantwortete Fragen gelten als erledigt, auch ohne Vermerk; gültige Angaben bleiben', !(await welcomeOpen(p)) && s.settings.onboarded === true && s.settings.intro === 1 && s.settings.about.experience === 'club');
+  await p.context().close();
+  // genau der Fall aus der Praxis: Eine Zwischenfassung hat „onboarded: true“ gespeichert, ohne die Fragen je zu zeigen
+  p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { onboarded: true }) } });
+  s = await state(p);
+  check('Alter Vermerk „onboarded“ ohne gezeigte Fragen: Die Fragen erscheinen trotzdem einmal', (await welcomeOpen(p)) && s.settings.onboarded === false && s.settings.intro === 0 && (await p.textContent('#welcomeTitle')) === 'Neu: Empfehlung für dich');
+  await p.click('#welcomeSkip');
+  await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await reloadSaved(p);
+  s = await state(p);
+  check('… nach „Überspringen“ ist es gemerkt', !(await welcomeOpen(p)) && s.settings.intro === 1 && s.settings.onboarded === true);
   await p.context().close();
 
   // ---------- (e) Vorschläge des Coachs nach einer Partie ----------
   const NOW = Date.now(), HOUR = 3600000;
   const archive = (list, level) => ({ v: 1, bank: [], drills: {}, games: list.map((code, i) => ({ id: 'x' + i, t: NOW - (list.length - i) * HOUR, op: 'italienisch', side: 0, level, res: code[0], acc: +code.slice(1), n: 30, book: 6, mis: 1, bl: 0 })) });
-  const seeded = (settings, games, level, opts) => mk(Object.assign({ store: { v: 1, settings: Object.assign({ side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, lang: 'de', onboarded: true }, settings), profile: archive(games, level) } }, opts));
+  const seeded = (settings, games, level, opts) => mk(Object.assign({ store: { v: 1, settings: Object.assign({ side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'light', arrows: true, evalbar: true, sound: false, split: 57, lang: 'de', intro: 1 }, settings), profile: archive(games, level) } }, opts));
   const resign = async (q) => {
     await q.waitForSelector('.board.interactive');
     await q.click('#btnResign');
@@ -380,7 +390,7 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
     await clean(p, `${name}: „Neue Partie“ ohne deutsche Texte`);
     await p.context().close();
   }
-  p = await mk({ locale: 'en-US', store: { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'dark', arrows: true, evalbar: true, sound: false, split: 57, lang: 'en', onboarded: true }, profile: archive(['l60', 'w80', 'w78', 'w84'], 2) } });
+  p = await mk({ locale: 'en-US', store: { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'ask', loyalty: 'high', theme: 'dark', arrows: true, evalbar: true, sound: false, split: 57, lang: 'en', intro: 1 }, profile: archive(['l60', 'w80', 'w78', 'w84'], 2) } });
   await resign(p);
   await p.waitForSelector('#adviceCard');
   t = await text(p, '#adviceCard');
@@ -392,7 +402,7 @@ const setupOf = (s) => JSON.stringify({ side: s.side, openingId: s.openingId, le
   await p.context().close();
 
   // ---------- (h) „Gespeicherte Daten löschen“ beginnt wieder mit der Begrüßung ----------
-  p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { side: 'w', openingId: 'london', about: A1, onboarded: true }) } });
+  p = await mk({ store: { v: 1, settings: Object.assign({}, OLD, { side: 'w', openingId: 'london', about: A1, intro: 1 }) } });
   await p.click('#btnSettings');
   await p.click('#btnReset');
   await p.waitForSelector('#dlgConfirm[open]');

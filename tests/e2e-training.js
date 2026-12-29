@@ -14,7 +14,7 @@ const check = (n, ok, info) => { if (!ok) failed++; console.log((ok ? 'ok   ' : 
     { moves: ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4'], side: 1, bad: 'g8f6', best: 'g7g6', op: 'offenes-spiel', q: 'blunder', t: T0, ok: 0, due: 0 },
     { moves: ['e2e4', 'zz99'], side: 0, bad: 'a2a3', best: 'a2a4', op: 'italienisch', q: 'mistake', t: T0, ok: 0, due: 0 },
   ], drills: {} };
-  const store = { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, sound: true, split: 57, onboarded: true }, profile };
+  const store = { v: 1, settings: { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', theme: 'auto', arrows: true, evalbar: true, sound: true, split: 57, intro: 1 }, profile };
   const c = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'de-DE' });
   await c.addInitScript(`if (!localStorage.getItem('schachcoach.v1')) localStorage.setItem('schachcoach.v1', ${JSON.stringify(JSON.stringify(store))})`);
   const p = await c.newPage();
