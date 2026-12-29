@@ -89,6 +89,27 @@ async function wd(method, path, body) {
     const evalPoints = await js('return Object.keys(window.SchachCoach.state().game.evals).length');
     if (evalPoints >= 4) check(gr && gr.w > 150 && gr.h > 30, 'Partieverlauf als Kurve – ' + JSON.stringify(gr));
     else console.log('     Partieverlauf: noch zu wenige Bewertungen für die Kurve (' + evalPoints + ')');
+    // Eigene Partie einlesen: Dialog, Analyse (kleines Rechenbudget), Rückblick, zurück zur unterbrochenen Partie
+    await js("document.getElementById('btnImportGame').scrollIntoView({ block: 'center', behavior: 'instant' })"); await sleep(300);
+    await click('#btnImportGame');
+    const dlg = await js(`var d = document.getElementById('dlgImport'), r = d.getBoundingClientRect(), a = document.getElementById('importText');
+      return { open: d.open, step: d.getAttribute('data-step'), inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, w: Math.round(r.width), area: !!a && a.getBoundingClientRect().height > 80, focus: document.activeElement === a }`);
+    check(dlg.open && dlg.step === 'input' && dlg.inside && dlg.w > 300 && dlg.area && dlg.focus, 'Dialog „Eigene Partie einlesen“ offen, im Bild, Fokus im Textfeld – ' + JSON.stringify(dlg));
+    await js("window.SchachCoach.importBudget = { timeMs: 50, minDepth: 2, maxMs: 300, evalMs: 50, evalMaxMs: 200 }; document.getElementById('importText').value = arguments[0];", ['[White "Anton"]\n[Black "Berta"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1']);
+    await click('#importNext');
+    check(await js("return document.getElementById('dlgImport').getAttribute('data-step') === 'side' && /Anton/.test(document.getElementById('importSideW').textContent)"), 'Notation gelesen, Frage nach der Farbe');
+    await click('#importSideW');
+    check(await js("return document.getElementById('dlgImport').getAttribute('data-step') === 'options' && document.getElementById('importOpening').value === ''"), 'Einstellungen der Analyse');
+    await click('#importStart');
+    let rv = false; for (let k = 0; k < 120 && !rv; k++) { await sleep(250); rv = await js("return !!document.getElementById('importCard')"); }
+    const imp = await js(`var t = window.SchachCoach.state().training, c = document.getElementById('importCard'), r = c ? c.getBoundingClientRect() : null, p = document.getElementById('panelCoach').getBoundingClientRect();
+      return { kind: t && t.kind, fb: t && t.fb ? Object.keys(t.fb).length : 0, mistakes: t ? t.mistakes : -1, open: document.getElementById('dlgImport').open, inside: !!r && r.left >= p.left - 1 && r.right <= p.right + 1,
+        head: c ? document.getElementById('importHeadline').textContent : '', overflow: document.documentElement.scrollWidth > innerWidth }`);
+    check(rv && imp.kind === 'import' && imp.fb === 2 && imp.mistakes >= 1 && !imp.open && imp.inside && !imp.overflow && /Schachmatt/.test(imp.head), 'Analyse fertig, Rückblick der eingelesenen Partie – ' + JSON.stringify(imp));
+    await js("document.querySelector('#importCard [data-act=\"train-back\"]').scrollIntoView({ block: 'center', behavior: 'instant' })"); await sleep(300);
+    await click('#importCard [data-act="train-back"]');
+    await sleep(600);
+    check(await js("return window.SchachCoach.state().training === null && window.SchachCoach.state().game.moves.join(' ') === arguments[0]", [after.moves]), 'Unterbrochene Partie geht nach dem Rückblick weiter');
     await wd('DELETE', S);
   } catch (e) { console.log('FAIL ' + e.message); ok = false; console.log(log.slice(-1500)); }
   drv.kill('SIGTERM');

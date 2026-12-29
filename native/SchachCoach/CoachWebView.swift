@@ -20,7 +20,7 @@ final class WebBridge: ObservableObject {
     func t(_ de: String, _ en: String) -> String {
         language == "en" ? en : de
     }
-    private static let commands: Set<String> = ["new", "undo", "hint", "flip", "settings", "strategy", "help"]
+    private static let commands: Set<String> = ["new", "undo", "hint", "flip", "settings", "strategy", "help", "import"]
 
     func send(_ command: String) {
         guard Self.commands.contains(command) else { return }
@@ -122,7 +122,7 @@ struct CoachWebView {
     let bridge: WebBridge
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         private let bridge: WebBridge
         private var terminations = 0
         private var finished = false
@@ -211,6 +211,23 @@ struct CoachWebView {
             }
         }
 
+        #if os(macOS)
+        /// „Datei wählen“ beim Einlesen einer eigenen Partie: Auf dem Mac muss die App den Auswahldialog
+        /// selbst zeigen. Gelesen wird nur die eine Datei, die der Nutzer auswählt.
+        func webView(_ webView: WKWebView,
+                     runOpenPanelWith parameters: WKOpenPanelParameters,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping ([URL]?) -> Void) {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.begin { response in
+                completionHandler(response == .OK ? panel.urls : nil)
+            }
+        }
+        #endif
+
         private func report(_ error: Error) {
             let e = error as NSError
             if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
@@ -270,6 +287,7 @@ struct CoachWebView {
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = coordinator
+        webView.uiDelegate = coordinator
         // Web-Inspektor in der Debug-Fassung; die Eigenschaft gibt es erst ab Xcode 14.3.
         #if DEBUG && compiler(>=5.8)
         if #available(macOS 13.3, iOS 16.4, *) {

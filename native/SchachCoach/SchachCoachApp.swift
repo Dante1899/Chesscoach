@@ -25,6 +25,8 @@ struct SchachCoachApp: App {
             CommandGroup(replacing: .newItem) {
                 Button(bridge.t("Neue Partie …", "New Game…")) { bridge.send("new") }
                     .keyboardShortcut("n", modifiers: .command)
+                Button(bridge.t("Eigene Partie einlesen …", "Import a Game…")) { bridge.send("import") }
+                    .keyboardShortcut("o", modifiers: .command)
             }
             CommandGroup(replacing: .undoRedo) {
                 Button(bridge.t("Zug zurück", "Take Back Move")) { bridge.send("undo") }

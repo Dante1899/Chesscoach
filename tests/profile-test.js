@@ -83,5 +83,73 @@ check('Fallen: „__proto__“ aus gespeicherten Daten verändert nichts', (() =
   return !Object.keys(evil.traps).includes('__proto__') && ({}).seen === undefined && !P.trapSolved(evil, '__proto__') && !P.trapSolved(P.empty(), 'constructor');
 })());
 
+// ---------- Eingelesene Partien (eigene Liste neben dem Partiearchiv) ----------
+p = P.empty();
+check('Eingelesene Partien: leeres Feld im neuen Lernstand', JSON.stringify(p.imports) === '{"names":[],"list":[]}' && P.importList(p).length === 0 && P.importNames(p).length === 0);
+check('… alter Lernstand ohne das Feld lädt unverändert und bekommt es leer', JSON.stringify(old.imports) === '{"names":[],"list":[]}' && old.games.length === 1);
+const imp = (i, extra) => Object.assign({ white: 'anna_k84', black: 'Gegner ' + i, date: '2024.11.02', event: 'Live Chess', result: '1-0', term: 'Normal', side: 0, op: 'italienisch', acc: 80 + i, n: 20, mis: 1, bl: 0, part: false,
+  moves: ['e2e4', 'e7e5', 'g1f3', 'b8c6'].concat(['a2a3', 'h2h3', 'b2b3', 'g2g3', 'c2c3', 'd2d3', 'a2a4', 'h2h4', 'b2b4', 'g2g4', 'c2c4', 'd2d4'][i % 12]).join(' ') }, extra);
+const first = P.importAdd(p, imp(0), T0);
+check('… Eintrag wird abgelegt und bekommt Kennung und Zeit', !!first && /^[a-z0-9]+$/.test(first.id) && first.t === T0 && first.moves === 'e2e4 e7e5 g1f3 b8c6 a2a3' && P.importList(p).length === 1, JSON.stringify(first));
+const again = P.importAdd(p, imp(0, { acc: 55, side: 1, op: 'frei' }), T0 + 5);
+check('… dieselbe Partie wird aktualisiert, nicht doppelt geführt', P.importList(p).length === 1 && again.id === first.id && P.importList(p)[0].acc === 55 && P.importList(p)[0].side === 1 && P.importList(p)[0].t === T0 + 5);
+for (let i = 1; i < 14; i++) P.importAdd(p, imp(i % 12, { black: 'Gegner ' + i }), T0 + 10 + i);
+const il = P.importList(p);
+check('… höchstens zehn, die jüngste zuerst', il.length === 10 && il[0].black === 'Gegner 13' && il[9].black === 'Gegner 4' && new Set(il.map((e) => e.id)).size === 10, il.map((e) => e.black).join(','));
+check('… das Partiearchiv und die Statistik bleiben davon unberührt', p.games.length === 0 && P.stats(p).n === 0 && p.bank.length === 0);
+check('… ohne brauchbare Züge wird nichts abgelegt', P.importAdd(p, imp(0, { moves: 'e2e4 quatsch' }), T0) === null && P.importAdd(p, imp(0, { moves: '' }), T0) === null && P.importAdd(p, null, T0) === null
+  && P.importAdd(p, imp(0, { moves: Array(601).fill('e2e4').join(' ') }), T0) === null && P.importList(p).length === 10);
+check('… Namen: der zuletzt bestätigte zuerst, ohne Dopplung (Großschreibung egal), höchstens fünf', (() => {
+  const q = P.empty();
+  for (const nm of ['anna_k84', 'Tim', 'ANNA_K84', 'b', 'c', 'd', 'e']) P.importName(q, nm);
+  return JSON.stringify(P.importNames(q)) === '["e","d","c","b","ANNA_K84"]';
+})());
+check('… Platzhalter und leere Namen werden nicht gemerkt', (() => {
+  const q = P.empty();
+  return ['?', '???', '', '   ', 'Anonymous', 'NN', 'unknown', null, 42, { a: 1 }].every((nm) => P.importName(q, nm) === false) && P.importNames(q).length === 0;
+})());
+check('… Namen werden gekürzt und von Steuerzeichen befreit', (() => {
+  const q = P.empty();
+  P.importName(q, '  Zeile\n\tzwei\u202E\u0000 ' + 'x'.repeat(100));
+  const nm = P.importNames(q)[0];
+  return nm.length === 40 && nm.startsWith('Zeile zwei x') && !/[\u0000-\u001F\u202E]/.test(nm);
+})());
+const dirtyImports = P.sanitize({ imports: {
+  names: ['anna_k84', 'Anna_K84', 7, null, '', '<img src=x onerror=alert(1)>', 'a'.repeat(200), 'b', 'c', 'd', 'e', 'f'],
+  list: [
+    imp(1, { id: 'gut1', t: T0 }),
+    imp(2, { id: 'Böse Kennung!', t: T0 + 1, white: 'x'.repeat(300), black: '<script>alert(1)</script>', date: 'x'.repeat(99), result: 'gewonnen', side: 'w', op: '<b>', acc: 250, n: -3, mis: 'viele', bl: 1e9, part: 'ja', extra: 'weg' }),
+    imp(3, { moves: 'e2e4 e7e5 zz' }), imp(4, { moves: 12 }), imp(5, { op: 123, acc: 'hoch', id: 99, t: T0 + 2 }), null, 'kaputt', [1, 2],
+  ].concat(Array.from({ length: 14 }, (_, i) => imp(i % 12, { id: 'voll' + i, t: T0 + 100 + i, black: 'Reihe ' + i }))),
+} });
+check('… gespeicherte Daten: Namen gesäubert, ohne Dopplung, höchstens fünf', dirtyImports.imports.names.length === 5 && dirtyImports.imports.names[0] === 'anna_k84' && dirtyImports.imports.names[1] === '<img src=x onerror=alert(1)>'
+  && dirtyImports.imports.names[2] === 'a'.repeat(40) && dirtyImports.imports.names.every((x) => typeof x === 'string' && x.length <= 40), JSON.stringify(dirtyImports.imports.names));
+check('… gespeicherte Daten: Liste auf die letzten zehn begrenzt, kaputte Einträge verworfen', dirtyImports.imports.list.length === 10 && dirtyImports.imports.list[9].black === 'Reihe 13' && dirtyImports.imports.list.every((e) => /^([a-h][1-8][a-h][1-8][qrbn]? ?)+$/.test(e.moves)));
+check('… gespeicherte Daten: Felder eines Eintrags werden begrenzt', (() => {
+  const one = P.sanitize({ imports: { names: [], list: [imp(2, { id: 'Böse Kennung!', t: T0 + 1, white: 'x'.repeat(300), black: '<script>alert(1)</script>', date: 'x'.repeat(99), result: 'gewonnen', side: 'w', op: '<b>', acc: 250, n: -3, mis: 'viele', bl: 1e9, part: 'ja', extra: 'weg' }),
+    imp(5, { op: 123, acc: 'hoch', id: 99, t: T0 + 2 })] } }).imports.list;
+  const e = one[0], f = one[1];
+  return one.length === 2 && /^[a-z0-9]+$/.test(e.id) && e.white.length === 60 && e.black === '<script>alert(1)</script>' && e.date.length === 20 && e.result === '*' && e.side === 0 && e.op === 'frei' && e.acc === 100 && e.n === 0 && e.mis === 0
+    && e.bl === 400 && e.part === false && !('extra' in e) && f.op === 'frei' && f.acc === null && typeof f.id === 'string' && /^[a-z0-9]+$/.test(f.id);
+})());
+check('… kein Objekt → leeres Feld', ['x', [1, 2], null, 7, { names: 'x', list: 'y' }].every((v) => JSON.stringify(P.sanitize({ imports: v }).imports) === '{"names":[],"list":[]}'));
+check('… „__proto__“ aus gespeicherten Daten verändert nichts', (() => {
+  const evil = P.sanitize(JSON.parse('{"imports":{"__proto__":{"names":["x"]},"names":{"__proto__":["y"]},"list":[{"__proto__":{"moves":"e2e4"},"moves":"e2e4 e7e5","white":"a","black":"b"}]}}'));
+  return evil.imports.names.length === 0 && evil.imports.list.length === 1 && ({}).names === undefined && ({}).moves === undefined;
+})());
+check('… Löschen vergisst Namen und Liste, sonst nichts', (() => {
+  const q = P.empty();
+  P.recordGame(q, game(1, 'w', 80)); P.addMistake(q, { moves: ['e2e4', 'e7e5'], side: 0, bad: 'f1a6', best: 'g1f3', op: 'italienisch', q: 'blunder' }, T0);
+  P.importName(q, 'anna_k84'); P.importAdd(q, imp(0), T0);
+  const had = P.importsClear(q), none = P.importsClear(q);
+  return had === true && none === false && P.importList(q).length === 0 && P.importNames(q).length === 0 && q.games.length === 1 && q.bank.length === 1;
+})());
+check('… übersteht Speichern und Laden unverändert', (() => {
+  const q = P.empty();
+  P.importName(q, 'Krüger, Sabine'); P.importAdd(q, imp(0, { white: 'Krüger, Sabine', black: 'Öztürk, Deniz', result: '1/2-1/2', part: true }), T0);
+  const back = P.sanitize(JSON.parse(JSON.stringify(q)));
+  return JSON.stringify(back.imports) === JSON.stringify(q.imports) && back.imports.list[0].white === 'Krüger, Sabine' && back.imports.list[0].result === '1/2-1/2' && back.imports.list[0].part === true;
+})());
+
 console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen.` : 'Alle Prüfungen bestanden.');
 process.exit(failed ? 1 : 0);

@@ -2,7 +2,7 @@
  * Alle Texte werden als Textknoten eingefügt (kein innerHTML), es gibt keine Netzwerkzugriffe. */
 (function () {
   'use strict';
-  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n, Advisor = SC.Advisor, Path = SC.Path, Predict = SC.Predict;
+  const SC = window.SC, C = SC.Chess, Coach = SC.Coach, I18n = SC.I18n, Advisor = SC.Advisor, Path = SC.Path, Predict = SC.Predict, Pgn = SC.Pgn;
   /** Text in der eingestellten Sprache: t('deutsch', 'english'). Gewählt wird beim Aufruf, nie beim Laden. */
   const t = SC.t;
   const $ = (id) => document.getElementById(id);
@@ -148,7 +148,7 @@
   let G = null;
   /** Lernstand: Partiearchiv, Fehlersammlung, Übungsergebnisse (siehe profile.js). */
   let P = SC.Profile.empty();
-  /** Laufendes Training ({ kind: 'puzzle' | 'drill' | 'study' | 'trap', stash: unterbrochene Partie, … }) oder null. */
+  /** Laufendes Training ({ kind: 'puzzle' | 'drill' | 'study' | 'trap' | 'import', stash: unterbrochene Partie, … }) oder null. */
   let T = null;
   const newId = () => 'g' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
   let board = null;
@@ -192,9 +192,10 @@
         } catch (err) { job.reject(err); }
       }, 40);
     }
-    request(cmd, args) {
+    /** `owner`: optionaler Name des Auftraggebers – seine Aufträge lassen sich mit cancelOwner() gezielt abbrechen. */
+    request(cmd, args, owner) {
       return new Promise((resolve, reject) => {
-        const job = { cmd, args, resolve, reject, cancelled: false };
+        const job = { cmd, args, resolve, reject, cancelled: false, owner: owner || '' };
         if (this.inline) { this.inlineJobs = (this.inlineJobs || []).concat(job); this.runInline(job); return; }
         const id = ++this.seq;
         this.pending.set(id, job);
@@ -206,6 +207,25 @@
       this.pending.clear(); this.inlineJobs = [];
       for (const j of jobs) { j.cancelled = true; j.reject(new Error('abgebrochen')); }
       if (this.worker) { try { this.worker.terminate(); } catch (err) { /* egal */ } this.worker = null; this.spawn(); }
+    }
+    /**
+     * Bricht nur die Aufträge eines Auftraggebers ab. Wartet sonst nichts, wird der Rechenkern angehalten und neu
+     * gestartet (wie cancel()); andernfalls rechnet er zu Ende, damit fremde Aufträge – etwa das Urteil über einen Zug
+     * der unterbrochenen Partie – nicht verloren gehen, und nur die eigenen Ergebnisse werden verworfen.
+     */
+    cancelOwner(owner) {
+      const mine = (j) => j.owner === owner;
+      if (this.inline) {
+        for (const j of (this.inlineJobs || []).filter(mine)) { j.cancelled = true; j.reject(new Error('abgebrochen')); }
+        this.inlineJobs = (this.inlineJobs || []).filter((j) => !mine(j));
+        return;
+      }
+      const all = Array.from(this.pending.values());
+      if (!all.some(mine)) return;
+      if (all.every(mine)) { this.cancel(); return; }
+      for (const [id, j] of Array.from(this.pending)) {
+        if (mine(j)) { this.pending.delete(id); j.cancelled = true; j.reject(new Error('abgebrochen')); }
+      }
     }
   }
   let oppEngine = null, coachEngine = null;
@@ -668,7 +688,7 @@
   /** Stand der Fragen in dieser Partie (Übungsstellungen und ältere Spielstände bekommen ihn bei Bedarf). */
   function pqOf(g) { return g.pq || (g.pq = Predict.emptyGame()); }
   /** In Übungen, im Fehlertraining und beim Ansehen einer Eröffnung wird nicht gefragt. */
-  const quizAllowed = () => S.predict !== 'off' && !!G && !T && !G.drill && !G.puzzle && !G.study && !G.trap;
+  const quizAllowed = () => S.predict !== 'off' && !!G && !T && !G.drill && !G.puzzle && !G.study && !G.trap && !G.imported;
   /** Die offene Frage „Was antwortet der Gegner?“ (der Zug des Computers wird so lange zurückgehalten) oder null. */
   const replyQuiz = () => (G && G.quiz && G.quiz.kind === 'reply' && G.quiz.state === 'ask' ? G.quiz : null);
   /** Die Frage „Welcher Plan passt jetzt?“: state 'wait' (die Analyse läuft noch) oder 'ask' – oder null. */
@@ -986,7 +1006,8 @@
    * Liefert die Stufen des Lernpfads, die dadurch gerade geschafft wurden (Kennungen, meist keine).
    */
   function recordGame(game) {
-    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle || game.study || game.trap) return [];
+    // eingelesene Partien (game.imported) gehören nicht ins Archiv: Lernpfad, Statistik und Vorschläge zählen nur gespielte
+    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle || game.study || game.trap || game.imported) return [];
     const sum = Coach.summary(Object.keys(game.fb).map((k) => ({ feedback: game.fb[k] })), game.userSide);
     if (sum.moves < 4) return [];
     let book = 0;
@@ -1083,12 +1104,19 @@
   /** `kind` kennzeichnet die Vorschau unabhängig von der Sprache des Titels (z. B. 'main' für die Hauptvariante). */
   function startPreview(baseMoves, ucis, title, idx, kind) {
     stopDemo();
+    // Rückblick einer eingelesenen Partie: Nach der Vorschau geht es zurück zu dem Zug, der gerade besprochen wurde
+    const back = G.imported ? (G.preview ? G.preview.back : G.view) : null;
     G.view = null;
-    G.preview = { base: baseMoves.slice(), ucis: ucis.slice(), title, idx: idx === undefined ? 1 : idx, kind: kind || '' };
+    G.preview = { base: baseMoves.slice(), ucis: ucis.slice(), title, idx: idx === undefined ? 1 : idx, kind: kind || '', back: Number.isInteger(back) ? back : null };
     trackPreview();
     render();
   }
-  function endPreview() { stopDemo(); G.preview = null; G.view = null; render(); }
+  function endPreview() {
+    stopDemo();
+    const back = G.imported && G.preview ? G.preview.back : null;
+    G.preview = null; G.view = Number.isInteger(back) && back < G.moves.length ? back : null;
+    render();
+  }
 
   /** Welche Stellung ist gerade auf dem Brett zu sehen? */
   function shown() {
@@ -1115,7 +1143,8 @@
 
   function renderTop() {
     $('chipSide').textContent = G.puzzle ? t('Fehlertraining', 'Mistake training') : G.drill ? t('Eröffnung üben', 'Opening practice')
-      : G.trap ? t('Fallen-Training', 'Trap training') : G.study ? t('Lernpfad', 'Learning path') : t('Du spielst ', 'You play ') + sideWord(G.userSide);
+      : G.trap ? t('Fallen-Training', 'Trap training') : G.study ? t('Lernpfad', 'Learning path') : G.imported ? t('Eingelesene Partie', 'Imported game')
+        : t('Du spielst ', 'You play ') + sideWord(G.userSide);
     $('chipName').textContent = G.opening.name;
   }
 
@@ -1206,8 +1235,15 @@
       el.textContent = '';
       const isUser = side === G.userSide;
       el.appendChild(h('span', { class: 'player-dot ' + (side === C.WHITE ? 'w' : 'b') }));
-      el.appendChild(h('span', { class: 'player-name', text: isUser ? t('Du', 'You') : 'Computer' }));
-      el.appendChild(h('span', { class: 'player-sub', text: isUser ? sideWord(side) : t(`Stufe ${G.level} · ${LEVELS[G.level].name}`, `Level ${G.level} · ${LEVELS[G.level].name}`) }));
+      if (G.imported) {
+        // eingelesene Partie: Namen aus den Kopfzeilen (fremder Text – gekürzt und nur als Text)
+        const name = importPlayer(G.headers, side, 22);
+        el.appendChild(h('span', { class: 'player-name', text: isUser ? t('Du', 'You') : name || t('Gegner', 'Opponent') }));
+        el.appendChild(h('span', { class: 'player-sub', text: sideWord(side) + (isUser && name ? ' · ' + name : '') }));
+      } else {
+        el.appendChild(h('span', { class: 'player-name', text: isUser ? t('Du', 'You') : 'Computer' }));
+        el.appendChild(h('span', { class: 'player-sub', text: isUser ? sideWord(side) : t(`Stufe ${G.level} · ${LEVELS[G.level].name}`, `Level ${G.level} · ${LEVELS[G.level].name}`) }));
+      }
       if (G.status !== 'over' && v.live) {
         if (!isUser && G.status === 'cpu') {
           el.appendChild(replyQuiz() ? h('span', { class: 'player-turn', text: t('wartet auf deinen Tipp', 'waiting for your guess') })
@@ -1232,7 +1268,7 @@
 
   function renderEval() {
     const bar = $('evalbar');
-    bar.classList.toggle('off', !S.evalbar || !!T);
+    bar.classList.toggle('off', !S.evalbar || (!!T && !G.imported));
     bar.classList.toggle('flipped', board.flipped);
     const v = shown();
     let score = evalAt(v.ply);
@@ -1294,7 +1330,7 @@
         h('button', { type: 'button', class: 'btn btn-small', text: t('Zurück', 'Back'), disabled: p.idx <= 0, onclick: () => step(-1) }),
         h('button', { type: 'button', class: 'btn btn-small', text: t('Weiter', 'Next'), disabled: p.idx >= p.ucis.length, onclick: () => step(1) }),
         h('button', { type: 'button', class: 'btn btn-small btn-primary', 'data-act': 'preview-end', text: G.trap ? (G.trap.state === 'fell' ? t('Zurück zur Aufgabe', 'Back to the task') : t('Vorschau schließen', 'Close preview'))
-            : G.study ? t('Vorschau schließen', 'Close preview') : t('Zur Partie', 'Back to game'),
+            : G.study || G.imported ? t('Vorschau schließen', 'Close preview') : t('Zur Partie', 'Back to game'),
           onclick: () => { if (G.trap && G.trap.state === 'fell') { retryTrap(); focusPanel('Coach'); } else endPreview(); } })));
       strip.appendChild(moveButtons(p.base.length, sans, p.idx, (i) => { stopDemo(); p.idx = i; trackPreview(); render(); }, G.userSide));
       // Buchkommentar zum zuletzt gezeigten Zug (nicht in der Vorführung einer Falle: Dort erklärt die Karte des Coachs)
@@ -1317,7 +1353,7 @@
       const label = G.view === 0 ? t('Ausgangsstellung', 'Starting position') : t('Rückblick: ', 'Review: ') + Coach.moveLabel(G.view - 1, G.sans[G.view - 1]);
       strip.appendChild(h('div', { class: 'strip-head' },
         h('span', { class: 'strip-title', text: label }),
-        h('button', { type: 'button', class: 'btn btn-small btn-primary', text: t('Zur aktuellen Stellung', 'Go to current position'), onclick: () => setView(null) })));
+        h('button', { type: 'button', class: 'btn btn-small btn-primary', 'data-act': 'view-end', text: G.imported ? t('Zur Übersicht', 'Go to overview') : t('Zur aktuellen Stellung', 'Go to current position'), onclick: () => setView(null) })));
     } else strip.hidden = true;
   }
 
@@ -1727,6 +1763,21 @@
     }
     if (G.puzzle && !(G.view !== null && !G.preview)) { panel.appendChild(puzzleCard()); return; }
     if (G.study) { panel.appendChild(studyCard()); return; }
+    // eingelesene Partie: Übersicht am Ende und am Anfang; während einer Vorschau bleiben die Karten des besprochenen Zugs stehen
+    const back = G.imported && G.preview && Number.isInteger(G.preview.back) && G.preview.back > 0 ? G.preview.back : null;
+    if (G.imported && back === null && (G.preview || G.view === null || G.view === 0)) {
+      panel.appendChild(importCard());
+      const lastUser = Math.max(-1, ...Object.keys(G.fb).map(Number));
+      if (lastUser >= 0 && lastUser >= len - 2) panel.appendChild(feedbackCard(G.fb[lastUser], false));
+      const tn = G.turns[len];
+      if (tn && tn.reply) panel.appendChild(replyCard(tn));
+      // beim ersten Zeigen und bei der Rückkehr aus einem Zug steht die Übersicht oben; sonst bleibt die Leseposition
+      if (T && T.imp && T.imp.shown !== 'sum' && !panel.hidden) { T.imp.shown = 'sum'; jumpScroll(panel, 0); } else jumpScroll(panel, Math.min(keepScroll, panel.scrollHeight));
+      refocus(panel, focused);
+      if (hadFocus && !panel.contains(document.activeElement)) focusPanel('Coach');
+      return;
+    }
+    if (G.imported && T && T.imp) T.imp.shown = 'ply';
     if (G.drill && !(G.view !== null && !G.preview)) {
       const lastFb = G.fb[G.status === 'cpu' ? len - 1 : len - 2];
       if (lastFb && G.drill.state !== 'done') panel.appendChild(feedbackCard(lastFb, false));
@@ -1738,8 +1789,8 @@
     }
 
     // Rückblick: die Karten zum gezeigten Zug
-    if (G.view !== null && !G.preview) {
-      const ply = G.view;
+    if ((G.view !== null && !G.preview) || back !== null) {
+      const ply = back !== null ? back : G.view;
       const userToMove = (ply % 2 === 0) === (G.userSide === C.WHITE);
       if (ply === 0) { panel.appendChild(introCard()); return; }
       if (userToMove) {
@@ -1897,10 +1948,16 @@
     const panel = $('panelGame');
     panel.textContent = '';
     const sum = gameSummary();
-    panel.appendChild(h('div', { class: 'kicker', text: t(`Partie gegen Stufe ${G.level} · ${G.opening.name}`, `Game against level ${G.level} · ${G.opening.name}`) }));
+    panel.appendChild(h('div', { class: 'kicker', id: 'gameKicker', text: G.imported
+      ? t('Eingelesene Partie · ', 'Imported game · ') + importPairing(G.headers, 22) + (G.book ? ' · ' + G.opening.name : '')
+      : t(`Partie gegen Stufe ${G.level} · ${G.opening.name}`, `Game against level ${G.level} · ${G.opening.name}`) }));
     if (sum.moves) panel.appendChild(statsBlock(sum));
+    // Eigene Partien (z. B. von Chess.com oder Lichess) einlesen: Der Einstieg steht hier bei der Mitschrift
+    const importLine = () => h('div', { class: 'actions import-entry' },
+      h('button', { type: 'button', class: 'btn btn-small', id: 'btnImportGame', text: t('Eigene Partie einlesen …', 'Import a game of your own…'), onclick: () => openImport() }));
     if (!G.moves.length) {
       panel.appendChild(h('p', { class: 'prose muted', text: t('Noch kein Zug gespielt. Hier entsteht die Mitschrift deiner Partie.', 'No move played yet. The record of your game will appear here.') }));
+      panel.appendChild(importLine());
       return;
     }
     const graph = evalGraph();
@@ -1918,6 +1975,8 @@
     }
     panel.appendChild(table);
     panel.appendChild(h('p', { class: 'help', text: t('Tippe einen Zug an, um die Stellung und den Kommentar des Coachs dazu zu sehen. Die Punkte zeigen die Qualität deiner Züge.', "Tap a move to see the position and the coach's comment on it. The dots show the quality of your moves.") }));
+    // die Notation einer eingelesenen Partie hat der Lernende schon: dort gibt es nichts zu kopieren
+    if (G.imported) { panel.appendChild(importLine()); return; }
     const area = h('textarea', { class: 'pgn', id: 'pgnText', readonly: true, hidden: true, 'aria-label': t('Partie im PGN-Format', 'Game in PGN format') });
     panel.appendChild(h('div', { class: 'actions' },
       h('button', {
@@ -1929,7 +1988,8 @@
             navigator.clipboard.writeText(text).then(() => { btn.textContent = t('Kopiert', 'Copied'); setTimeout(() => { btn.textContent = t('Notation kopieren (PGN)', 'Copy notation (PGN)'); }, 1600); }, show);
           } catch (err) { show(); }
         },
-      })));
+      }),
+      h('button', { type: 'button', class: 'btn btn-small', id: 'btnImportGame', text: t('Eigene Partie einlesen …', 'Import a game of your own…'), onclick: () => openImport() })));
     panel.appendChild(area);
   }
 
@@ -2009,9 +2069,11 @@
 
   // ---------- Fehlertraining ----------
 
-  function startPuzzles(all) {
+  /** `ids`: genau diese Aufgaben (z. B. die gerade übernommenen Fehler einer eingelesenen Partie) statt der fälligen. */
+  function startPuzzles(all, ids) {
     let items = SC.Profile.due(P, Date.now());
-    if (!items.length && all) items = P.bank.slice().sort((a, b) => a.ok - b.ok);
+    if (ids) items = ids.map((id) => P.bank.find((b) => b.id === id)).filter(Boolean);
+    else if (!items.length && all) items = P.bank.slice().sort((a, b) => a.ok - b.ok);
     if (!items.length) return;
     enterTraining('puzzle', { queue: items.slice(0, 8).map((b) => b.id), idx: 0, clean: 0, done: false });
     loadPuzzle();
@@ -2792,7 +2854,7 @@
    * bekommt die Falle im Training sofort wieder vorgelegt. Vor dem Zug wird nichts verraten.
    */
   function meetTraps(pos, uci, ply) {
-    if (T || G.drill || G.puzzle || G.study || G.trap) return;
+    if (T || G.drill || G.puzzle || G.study || G.trap || G.imported) return;
     for (const x of trapsAt(pos)) {
       const kind = x.type === 'avoid' ? (uci === x.tempting ? 'fell' : x.safe.includes(uci) ? 'avoided' : '') : (uci === x.solution[0] ? 'found' : '');
       if (!kind) continue;
@@ -3077,6 +3139,610 @@
     }));
   }
 
+  // ---------- Eigene Partien einlesen (PGN) ----------
+  // Lesen, Prüfen und der Rückblick selbst stehen in pgn.js (SC.Pgn); hier stehen Dialog, Ablauf und Anzeige.
+  // Der Text stammt aus fremder Quelle: Er wird nur über SC.Pgn gelesen (feste Obergrenzen, jeder Zug nachgespielt),
+  // Kopfzeilen erscheinen gekürzt und immer als Textknoten, nichts verlässt das Gerät.
+  // Der fertige Rückblick ist ein Training wie die anderen (T.kind === 'import', G.imported): Die laufende Partie wird
+  // unterbrochen und bleibt gesichert. Gespeichert wird der Rückblick nicht – nach dem Neuladen steht wieder die Partie
+  // da. Im Lernstand landet nur ein Eintrag in P.imports (Namen, Züge, Ergebnis der Analyse), nie im Partiearchiv P.games:
+  // Lernpfad, Statistik und die Vorschläge des Coachs sehen eingelesene Partien nicht.
+
+  /** Obergrenze für Datei und eingefügten Text (Zeichen bzw. Bytes); SC.Pgn hat zusätzlich eigene Grenzen. */
+  const IMPORT_MAX = 200000;
+  const IMPORT_OWNER = 'import';
+  /**
+   * Rechenbudget der Analyse (Optionen von SC.Pgn.review). „Gründlich“ rechnet wie eine laufende Partie; „Schnell“
+   * rechnet kürzer und lässt Stellungen aus, in denen der gespielte Zug im Buch steht.
+   */
+  const IMPORT_BUDGET = { full: {}, fast: { skipBook: true, timeMs: 350, minDepth: 6, maxMs: 2000, evalMs: 200, evalMaxMs: 1200 } };
+  /** Erfahrungswert: Millisekunden je Stellung. Nach jeder Analyse durch die gemessene Zeit ersetzt (nur für die Schätzung). */
+  const importSpeed = { full: 1000, fast: 380 };
+  /** Ab dieser geschätzten Dauer ist „Schnell“ vorgewählt: Auch eine Partie mit 40 Zügen soll deutlich unter einer Minute bleiben. */
+  const IMPORT_AUTO_FAST = 30000;
+  /** Nur für Tests gesetzt (window.SchachCoach.importBudget): überschreibt das Rechenbudget beider Stufen. */
+  let importTestBudget = null;
+  /**
+   * Zustand des Dialogs, solange er offen ist: { step: 'input' | 'pick' | 'side' | 'options' | 'run', text, error ({ de, en }),
+   * partial (lesbarer Anfang einer fehlerhaften Partie), games, skipped, more, game, side, detected, opening (Kennung oder ''
+   * für „ohne Buch“), depth ('full' | 'fast'), depthSet (vom Lernenden gewählt), job (laufende Analyse), run (ihr Kennzeichen), done, total, t0,
+   * said (zuletzt angesagtes Viertel), note ({ de, en }), entry (wieder geöffneter Eintrag aus P.imports), lang0 }.
+   */
+  let IMP = null;
+
+  const IMPORT_ERR = {
+    tooLong: { de: 'Der Text ist zu lang (mehr als 200 000 Zeichen). Füge bitte nur einzelne Partien ein.', en: 'The text is too long (more than 200,000 characters). Please paste single games only.' },
+    fileSize: { de: 'Die Datei ist zu groß (mehr als 200 KB). Eine einzelne Partie ist viel kleiner: Speichere sie bitte allein in eine Datei oder füge ihre Notation hier ein.',
+      en: 'The file is too large (more than 200 KB). A single game is much smaller: Please save it to a file of its own or paste its notation here.' },
+    fileRead: { de: 'Die Datei konnte nicht gelesen werden.', en: 'The file could not be read.' },
+    fileKind: { de: 'Das ist keine Textdatei. Wähle eine PGN-Datei (Endung .pgn oder .txt).', en: 'This is not a text file. Choose a PGN file (ending in .pgn or .txt).' },
+    fromPosition: { de: 'Diese Partie beginnt nicht in der Grundstellung (zum Beispiel ein Endspiel oder eine Übungsstellung). Solche Partien kann der Coach noch nicht besprechen.',
+      en: 'This game does not start from the initial position (for example an endgame or a practice position). The coach cannot review such games yet.' },
+    stored: { de: 'Diese gespeicherte Partie lässt sich nicht mehr lesen.', en: 'This saved game can no longer be read.' },
+    failed: { de: 'Die Partie konnte nicht ausgewertet werden. Versuch es bitte noch einmal.', en: 'The game could not be analyzed. Please try again.' },
+    canceled: { de: 'Die Analyse wurde abgebrochen.', en: 'The analysis was canceled.' },
+  };
+
+  // ----- Anzeige fremder Texte -----
+
+  /** Text aus einer Kopfzeile für die Anzeige: ohne Steuer- und Richtungszeichen, gekürzt. Eingefügt wird er stets als Textknoten. */
+  function clip(s, max) {
+    const x = String(s === undefined || s === null ? '' : s).replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
+    return x.length > max ? x.slice(0, max - 1).trim() + '…' : x;
+  }
+  /** Name eines Spielers aus den Kopfzeilen ('' bei Platzhaltern wie „?“). */
+  function importPlayer(headers, side, max) {
+    const name = clip(headers ? (side === C.WHITE ? headers.White : headers.Black) : '', max || 28);
+    return /^[?\-]*$/.test(name) ? '' : name;
+  }
+  /** „Weiß – Schwarz“ mit den Namen aus den Kopfzeilen; fehlt ein Name, steht die Farbe da. */
+  function importPairing(headers, max) {
+    return `${importPlayer(headers, C.WHITE, max) || sideWord(C.WHITE)} – ${importPlayer(headers, C.BLACK, max) || sideWord(C.BLACK)}`;
+  }
+  const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  /** Datum einer PGN-Kopfzeile („2024.11.02“, auch mit „??“) in der Schreibweise der Sprache; '' wenn es keines ist. */
+  function importDate(raw) {
+    const m = /^(\d{4})[.\/-](\d{1,2}|\?{1,2})[.\/-](\d{1,2}|\?{1,2})$/.exec(String(raw || '').trim());
+    if (!m) return '';
+    const y = m[1], mo = +m[2], d = +m[3], two = (n) => String(n).padStart(2, '0');
+    if (!(mo >= 1 && mo <= 12)) return y;
+    if (!(d >= 1 && d <= 31)) return t(`${two(mo)}/${y}`, `${MONTHS_EN[mo - 1]} ${y}`);
+    return t(`${two(d)}.${two(mo)}.${y}`, `${MONTHS_EN[mo - 1]} ${d}, ${y}`);
+  }
+  const importResult = (result) => (result === '1/2-1/2' ? '½-½' : result === '1-0' || result === '0-1' ? result : t('ohne Ergebnis', 'no result'));
+  const movesWord = (n) => t(`${n} ${n === 1 ? 'Zug' : 'Züge'}`, `${n} ${n === 1 ? 'move' : 'moves'}`);
+  /** Eine Zeile zur Partie: Namen, Datum, Turnier, Ergebnis, Länge. */
+  function importGameMeta(game) {
+    return [importDate(game.headers.Date), clip(game.headers.Event, 32).replace(/^\?+$/, ''), importResult(game.result), movesWord(Math.ceil(game.plies / 2))].filter(Boolean).join(' · ');
+  }
+  /** Dauer in Worten – bewusst grob, mehr gibt die Schätzung nicht her. `left`: als Restzeit formuliert. */
+  function durationText(ms, left) {
+    const s = ms / 1000;
+    if (s < 8) return left ? t('Noch wenige Sekunden.', 'A few seconds left.') : t('wenige Sekunden', 'a few seconds');
+    if (s < 50) {
+      const n = Math.max(10, Math.round(s / 5) * 5);
+      return left ? t(`Noch etwa ${n} Sekunden.`, `About ${n} seconds left.`) : t(`etwa ${n} Sekunden`, `about ${n} seconds`);
+    }
+    const m = Math.max(1, Math.round(s / 30) / 2);
+    return left ? t(`Noch etwa ${dec(m)} ${m === 1 ? 'Minute' : 'Minuten'}.`, `About ${m} ${m === 1 ? 'minute' : 'minutes'} left.`)
+      : t(`etwa ${dec(m)} ${m === 1 ? 'Minute' : 'Minuten'}`, `about ${m} ${m === 1 ? 'minute' : 'minutes'}`);
+  }
+
+  // ----- Ablauf des Dialogs -----
+
+  /**
+   * Öffnet den Dialog „Eigene Partie einlesen“. `opts.entry`: ein Eintrag aus P.imports – dann geht es gleich zu den
+   * Einstellungen der Analyse (die Züge werden vorher noch einmal mit SC.Pgn.sanitizeGame geprüft).
+   */
+  function openImport(opts) {
+    const d = $('dlgImport');
+    if (W || IMP || !G || !Pgn) return; // der Dialog ist schon offen (z. B. zweiter Aufruf über das Menü)
+    const imp = IMP = { step: 'input', text: '', error: null, partial: null, games: [], skipped: [], more: false, game: null, side: null, detected: null, opening: '',
+      depth: 'full', depthSet: false, job: null, run: null, done: 0, total: 0, t0: 0, said: 0, note: null, entry: null, lang0: '' };
+    const e = opts && opts.entry;
+    if (e) {
+      let game = null;
+      try {
+        game = Pgn.sanitizeGame({ headers: { White: e.white, Black: e.black, Date: e.date, Event: e.event, Result: e.result, Termination: e.term }, moves: String(e.moves || '').split(' '), result: e.result, partial: !!e.part });
+      } catch (err) { game = null; }
+      if (game && !game.fromPosition) {
+        imp.entry = e; imp.game = game;
+        importPrepare(e.side === 1 ? C.BLACK : C.WHITE);
+        if (e.op !== 'frei' && knownOpening(e.op) && openingById(e.op).side === (imp.side === C.BLACK ? 'b' : 'w')) imp.opening = e.op;
+      } else imp.error = IMPORT_ERR.stored;
+    }
+    drawImport();
+    showDialog(d);
+    const first = $(imp.step === 'options' ? 'importStart' : 'importText');
+    if (first) first.focus();
+  }
+
+  /** Schließen auf jedem Weg (Escape, Kreuz, Abbrechen, fertige Analyse): Eine laufende Analyse wird abgebrochen. */
+  function importClosed() {
+    const imp = IMP;
+    if (!imp) return;
+    IMP = null;
+    if (imp.job) { const job = imp.job; imp.job = null; imp.run = null; job.cancel(); coachEngine.cancelOwner(IMPORT_OWNER); }
+    $('dlgImport').textContent = ''; // der eingefügte Text und die Ansagen bleiben nicht im geschlossenen Dialog stehen
+  }
+  function closeImport() {
+    closeDialog($('dlgImport'));
+    importClosed(); // ohne <dialog>-Unterstützung gibt es kein close-Ereignis; sonst ist dies der erste von zwei Aufrufen
+  }
+
+  /** Der eingegebene Text übersteht ein Neuzeichnen des Dialogs (z. B. beim Sprachwechsel). */
+  function importKeepText() {
+    const area = $('importText');
+    if (IMP && area) IMP.text = area.value;
+  }
+  function redrawImport() { importKeepText(); drawImport(); }
+
+  /** Wechselt den Schritt (Zurück, Farbe ändern); Fehlermeldung und Hinweis des alten Schritts verschwinden. */
+  function importGo(step) {
+    const imp = IMP;
+    if (!imp || imp.step === 'run') return;
+    imp.step = step; imp.note = null;
+    if (step === 'input') { imp.error = null; imp.partial = null; }
+    drawImport(step === 'input' ? 'importText' : step === 'side' ? 'importSideW' : step === 'pick' ? 'importGames' : 'importStart');
+    if (step === 'pick') { const b = $('importGames').querySelector('button:not(:disabled)'); if (b) b.focus(); }
+  }
+  /** Wohin „Zurück“ von der Frage nach der Farbe und von den Einstellungen führt ('' = nirgendwohin: wieder geöffneter Eintrag). */
+  const importBackStep = (imp) => (imp.entry ? '' : imp.games.length + imp.skipped.length > 1 || imp.more ? 'pick' : 'input');
+
+  function importFail(error, partial) {
+    const imp = IMP;
+    imp.step = 'input'; imp.error = error; imp.partial = partial || null; imp.game = null;
+    drawImport('importText');
+  }
+
+  /** Liest den Text: Fehler stehen danach neben dem Feld, mehrere Partien führen zur Auswahl, eine einzelne gleich weiter. */
+  function importParse(text) {
+    const imp = IMP;
+    if (!imp || imp.step !== 'input') return;
+    imp.text = typeof text === 'string' ? text : '';
+    imp.games = []; imp.skipped = []; imp.more = false;
+    if (imp.text.length > IMPORT_MAX) { importFail(IMPORT_ERR.tooLong); return; }
+    let res;
+    try { res = Pgn.parse(imp.text); } catch (err) { res = null; }
+    if (!res) { importFail(IMPORT_ERR.fileRead); return; }
+    if (!res.ok) { importFail(res.error, res.partial && !res.partial.fromPosition ? res.partial : null); return; }
+    imp.games = res.games; imp.skipped = res.skipped || []; imp.more = !!res.more;
+    imp.error = null; imp.partial = null;
+    if (res.games.length === 1 && !imp.skipped.length && !imp.more) {
+      if (res.games[0].fromPosition) { imp.games = []; importFail(IMPORT_ERR.fromPosition); } else importPick(res.games[0]);
+      return;
+    }
+    importGo('pick');
+  }
+
+  /** Liest eine Datei (Auswahl oder hineingezogen). Zu große Dateien werden gar nicht erst geöffnet. */
+  function importFile(file) {
+    const imp = IMP;
+    if (!imp || imp.step !== 'input' || !file) return;
+    importKeepText();
+    if (!(file.size <= IMPORT_MAX)) { importFail(IMPORT_ERR.fileSize); return; }
+    const read = (encoding) => {
+      const reader = new FileReader();
+      reader.onerror = () => { if (IMP === imp && imp.step === 'input') importFail(IMPORT_ERR.fileRead); };
+      reader.onload = () => {
+        if (IMP !== imp || imp.step !== 'input') return;
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        if (text.indexOf('\u0000') >= 0) { importFail(IMPORT_ERR.fileKind); return; }
+        // ältere Schachprogramme speichern Umlaute nicht als UTF-8: dann noch einmal in der westeuropäischen Kodierung lesen
+        if (!encoding && text.indexOf('\uFFFD') >= 0) { read('windows-1252'); return; }
+        importParse(text);
+      };
+      try { if (encoding) reader.readAsText(file, encoding); else reader.readAsText(file); } catch (err) { importFail(IMPORT_ERR.fileRead); }
+    };
+    read('');
+  }
+
+  /** Eine Partie ist gewählt: Die Seite ergibt sich aus den gemerkten Namen – sonst wird gefragt. */
+  function importPick(game) {
+    const imp = IMP;
+    if (!imp || !game || game.fromPosition) return;
+    imp.game = game; imp.error = null; imp.note = null; imp.depthSet = false;
+    const side = Pgn.guessSide(game, SC.Profile.importNames(P));
+    if (side === null) { imp.side = null; imp.step = 'side'; drawImport('importSideW'); } else importSetSide(side);
+  }
+
+  /** Seite steht fest: Eröffnung erkennen und die Gründlichkeit nach der Länge der Partie vorwählen. */
+  function importPrepare(side) {
+    const imp = IMP;
+    imp.side = side === C.BLACK ? C.BLACK : C.WHITE;
+    let det = null;
+    try { det = Pgn.detectOpening(imp.game, imp.side); } catch (err) { det = null; }
+    imp.detected = det && knownOpening(det.id) ? det : null;
+    // mehrdeutig (nur der gemeinsame Anfang mehrerer Eröffnungen): kein Buch vorwählen, sonst hieße es „Damit verlässt du
+    // die Theorie“ zu einer Eröffnung, die gar nicht auf dem Brett stand
+    imp.opening = imp.detected && !imp.detected.ambiguous ? imp.detected.id : '';
+    if (!imp.depthSet) imp.depth = importSteps('full') * importSpeed.full > IMPORT_AUTO_FAST ? 'fast' : 'full';
+    imp.step = 'options'; imp.note = null;
+  }
+  function importSetSide(side) {
+    if (!IMP || !IMP.game) return;
+    importPrepare(side);
+    drawImport('importStart');
+  }
+
+  const importBudget = (depth) => Object.assign({}, IMPORT_BUDGET[depth] || IMPORT_BUDGET.full, importTestBudget || null);
+  const importOptions = (imp, depth) => Object.assign({ opening: imp.opening || null, fallbackOpening: freeOpening() }, importBudget(depth));
+  /** So viele Stellungen rechnet die Analyse in dieser Stufe durch. */
+  function importSteps(depth) {
+    const imp = IMP;
+    try { const plan = Pgn.reviewPlan(imp.game, imp.side, importOptions(imp, depth)); return plan ? plan.total : 0; } catch (err) { return 0; }
+  }
+
+  /** Startet die Analyse. Gerechnet wird auf dem Rechenkern des Coachs; der Dialog bleibt offen und zeigt den Fortschritt. */
+  function importStart() {
+    const imp = IMP;
+    if (!imp || imp.step !== 'options' || !imp.game || imp.side === null || imp.job) return;
+    // der Name der gewählten Seite gilt damit als bestätigt: Beim nächsten Mal erkennt die App die Seite von selbst
+    if (SC.Profile.importName(P, imp.game.headers[imp.side === C.WHITE ? 'White' : 'Black'])) save();
+    imp.step = 'run'; imp.note = null; imp.done = 0; imp.said = 0; imp.total = importSteps(imp.depth); imp.t0 = Date.now(); imp.lang0 = I18n.lang;
+    // `run` kennzeichnet diesen Durchlauf: Nach Abbrechen, Schließen oder einem neuen Start gelten seine Ergebnisse nicht mehr
+    const run = imp.run = {};
+    const live = () => IMP === imp && imp.run === run;
+    // wird der Rechenkern von anderer Stelle angehalten (z. B. neue Partie über das Menü), wird der Auftrag einmal wiederholt
+    const request = (cmd, args, again) => coachEngine.request(cmd, args, IMPORT_OWNER).catch((err) => {
+      if (again || !live()) throw err;
+      return request(cmd, args, true);
+    });
+    const job = Pgn.review(imp.game, imp.side, (cmd, args) => request(cmd, args, false), Object.assign(importOptions(imp, imp.depth), {
+      onProgress: (done, total) => { if (live()) importTick(done, total); },
+    }));
+    imp.job = job;
+    drawImport('importCancel');
+    const say = $('importSay');
+    if (say) say.textContent = t(`Die Analyse läuft: ${imp.total} ${imp.total === 1 ? 'Stellung' : 'Stellungen'}.`, `The analysis is running: ${imp.total} ${imp.total === 1 ? 'position' : 'positions'}.`);
+    job.then((r) => importDone(imp, run, r), () => importDone(imp, run, null));
+  }
+
+  const importProgressText = (imp) => (imp.total ? t(`Zug ${Math.min(imp.total, imp.done + 1)} von ${imp.total}`, `Move ${Math.min(imp.total, imp.done + 1)} of ${imp.total}`) : t('Die Analyse läuft', 'The analysis is running'));
+  function importEtaText(imp) {
+    const left = Math.max(0, imp.total - imp.done);
+    const per = imp.done >= 2 ? (Date.now() - imp.t0) / imp.done : importSpeed[imp.depth] || importSpeed.full;
+    return durationText(left * per, true);
+  }
+
+  /** Fortschritt der Analyse: Anzeige bei jedem Zug, Ansage für Vorleseprogramme nur bei jedem Viertel. */
+  function importTick(done, total) {
+    const imp = IMP;
+    imp.done = done; imp.total = total;
+    const line = $('importProgress'), bar = $('importBar'), eta = $('importEta'), say = $('importSay');
+    if (line) line.textContent = importProgressText(imp);
+    if (bar) { bar.max = Math.max(1, total); bar.value = done; }
+    if (eta) eta.textContent = importEtaText(imp);
+    const quarter = total ? Math.floor((done / total) * 4) : 0;
+    if (quarter > imp.said && quarter < 4) {
+      imp.said = quarter;
+      if (say) say.textContent = t(`Analyse: ${quarter * 25} Prozent, ${done} von ${total} Stellungen.`, `Analysis: ${quarter * 25} percent, ${done} of ${total} positions.`);
+    }
+  }
+
+  /** Abbrechen während der Analyse: Der Rechenkern wird angehalten, der Dialog kehrt zu den Einstellungen zurück. */
+  function importCancel() {
+    const imp = IMP;
+    if (!imp || imp.step !== 'run') return;
+    const job = imp.job;
+    imp.job = null; imp.run = null;
+    if (job) { job.cancel(); coachEngine.cancelOwner(IMPORT_OWNER); }
+    imp.step = 'options'; imp.note = IMPORT_ERR.canceled;
+    drawImport('importStart');
+  }
+
+  /** Die Analyse ist fertig (oder gescheitert): Dialog schließen und den Rückblick zeigen. */
+  function importDone(imp, run, r) {
+    if (IMP !== imp || imp.run !== run) return; // inzwischen abgebrochen oder geschlossen
+    imp.job = null; imp.run = null;
+    // während der Analyse wurde die Sprache gewechselt: Eröffnung und Buch stammen noch aus der alten – neu aufbauen
+    if (r && imp.lang0 !== I18n.lang) { try { r = Pgn.buildReview(imp.game, imp.side, r.analyses, r.book ? r.openingId : null, null, freeOpening()) || r; } catch (err) { /* dann bleibt die erste Fassung */ } }
+    if (!r) { imp.step = 'options'; imp.note = IMPORT_ERR.failed; drawImport('importStart'); return; }
+    if (!importTestBudget && imp.total >= 4) importSpeed[imp.depth] = Math.max(100, Math.min(8000, Math.round((Date.now() - imp.t0) / imp.total)));
+    const game = imp.game, side = imp.side;
+    closeImport();
+    showImportReview(game, side, r);
+  }
+
+  /** Legt den fertigen Rückblick als Training über die laufende Partie und vermerkt die Partie in der Liste. */
+  function showImportReview(game, side, r) {
+    enterTraining('import', { imp: { game, side, taken: false, ids: [], shown: '' } });
+    G = Object.assign(r, { gen: T.stash.gen + 1, id: newId(), level: S.level, view: null, preview: null });
+    board.setFlipped(side === C.BLACK);
+    SC.Profile.importAdd(P, {
+      white: game.headers.White, black: game.headers.Black, date: game.headers.Date, event: game.headers.Event, result: game.result, term: game.headers.Termination,
+      side, op: r.book ? r.openingId : 'frei', acc: r.summary.accuracy, n: r.summary.moves, mis: r.summary.counts.mistake, bl: r.summary.counts.blunder,
+      part: !!game.partial, moves: game.moves.join(' '),
+    }, Date.now());
+    selectTab('Coach');
+    render();
+    focusPanel('Coach');
+    $('announce').textContent = t(`Der Rückblick ist fertig: ${r.title}.`, `The review is ready: ${r.title}.`)
+      + (r.summary.accuracy !== null ? ' ' + t(`Genauigkeit ${pct(r.summary.accuracy)}.`, `Accuracy ${pct(r.summary.accuracy)}.`) : '');
+    save();
+  }
+
+  /** Sprachwechsel im Rückblick: alle Texte aus den aufbewahrten Berechnungen neu erzeugen (Stellung im Rückblick bleibt). */
+  function relocalizeImport() {
+    const old = G, imp = T && T.imp;
+    if (!old || !old.imported || !imp) return;
+    const r = Pgn.buildReview(imp.game, imp.side, old.analyses, old.book ? old.openingId : null, null, freeOpening());
+    if (r) G = Object.assign(r, { gen: old.gen, id: old.id, level: old.level, view: old.view, preview: null });
+  }
+
+  /** Übernimmt die Fehler der eingelesenen Partie als Aufgaben in die Sammlung des Fehlertrainings. */
+  function takeImportMistakes() {
+    const imp = T && T.imp, list = (G && G.imported && G.mistakes) || [];
+    if (!imp || imp.taken || !list.length) return;
+    const now = Date.now();
+    for (const m of list) SC.Profile.addMistake(P, { moves: m.moves.slice(), side: m.side, bad: m.bad, best: m.best, op: m.op, q: m.q === 'blunder' ? 'blunder' : 'mistake' }, now);
+    imp.taken = true;
+    imp.ids = list.map((m) => m.moves.join('')).filter((id) => P.bank.some((b) => b.id === id));
+    save();
+    render();
+    const next = $('panelCoach').querySelector('[data-act="import-train"]');
+    if (next) next.focus({ preventScroll: true });
+    const n = list.length;
+    $('announce').textContent = t(`${n === 1 ? '1 Fehler steht' : n + ' Fehler stehen'} jetzt im Fehlertraining.`, `${n === 1 ? '1 mistake is' : n + ' mistakes are'} now in mistake training.`);
+  }
+
+  // ----- Anzeige: Dialog -----
+
+  /** Baut den Dialog für den aktuellen Schritt neu auf. `focusId`: Element, das danach den Fokus bekommt (sonst bleibt er, wo er war). */
+  function drawImport(focusId) {
+    const d = $('dlgImport'), imp = IMP;
+    if (!imp) return;
+    const active = document.activeElement, keep = focusId || (active && d.contains(active) ? active.id : '');
+    const cancel = h('button', { type: 'button', class: 'btn', id: 'importClose', text: t('Abbrechen', 'Cancel'), onclick: closeImport });
+    const back = (to) => (to ? h('button', { type: 'button', class: 'btn', id: 'importBack', text: t('Zurück', 'Back'), onclick: () => importGo(to) }) : null);
+    const gameLine = () => h('p', { class: 'imp-line', id: 'importGameLine' }, h('b', { text: importPairing(imp.game.headers, 28) }), ' · ' + importGameMeta(imp.game));
+    let body, foot, submit = () => {};
+
+    if (imp.step === 'pick') {
+      const n = imp.games.length, k = imp.skipped.length;
+      const notes = [];
+      if (k) notes.push(k === 1 ? t(`Nicht gelesen wurde: ${imp.skipped[0].error.de}`, `Not read: ${imp.skipped[0].error.en}`)
+        : t(`${k} Partien wurden nicht gelesen, zum Beispiel: ${imp.skipped[0].error.de}`, `${k} games were not read, for example: ${imp.skipped[0].error.en}`));
+      if (imp.more) notes.push(t('Der Text enthält mehr als 20 Partien; zur Wahl stehen die ersten 20.', 'The text contains more than 20 games; the first 20 are offered.'));
+      body = [
+        h('p', { class: 'imp-ask', id: 'importPickAsk', text: n === 1 ? t('Im Text steht eine lesbare Partie.', 'The text contains one readable game.')
+          : t(`Der Text enthält ${n} Partien. Welche möchtest du besprechen?`, `The text contains ${n} games. Which one would you like to review?`) }),
+        h('ul', { class: 'imp-games', id: 'importGames', 'aria-labelledby': 'importPickAsk' }, imp.games.map((g, i) => h('li', null,
+          h('button', { type: 'button', class: 'imp-game', id: 'importGame' + i, 'data-game': String(i), disabled: g.fromPosition, onclick: () => importPick(g) },
+            h('span', { class: 'imp-names', text: importPairing(g.headers, 26) }),
+            h('span', { class: 'imp-meta', text: importGameMeta(g) + (g.fromPosition ? ' – ' + t('beginnt nicht in der Grundstellung und kann noch nicht besprochen werden', 'does not start from the initial position and cannot be reviewed yet') : '') }))))),
+        notes.length ? h('p', { class: 'help', id: 'importMore', text: notes.join(' ') }) : null,
+      ];
+      foot = [back('input'), cancel];
+    } else if (imp.step === 'side') {
+      const btn = (sd) => {
+        const name = importPlayer(imp.game.headers, sd, 28);
+        return h('button', { type: 'button', class: 'btn imp-side', id: sd === C.WHITE ? 'importSideW' : 'importSideB', onclick: () => importSetSide(sd) },
+          h('span', { class: 'player-dot ' + (sd === C.WHITE ? 'w' : 'b') }), sideWord(sd) + (name ? ' – ' + name : ''));
+      };
+      body = [
+        gameLine(),
+        h('p', { class: 'imp-ask', id: 'importSideAsk', text: t('Welche Farbe hattest du?', 'Which color did you play?') }),
+        h('div', { class: 'actions', role: 'group', 'aria-labelledby': 'importSideAsk' }, btn(C.WHITE), btn(C.BLACK)),
+        h('p', { class: 'help', text: t('Deinen Namen aus dieser Partie merkt sich die App auf diesem Gerät: Beim nächsten Mal erkennt sie deine Seite von selbst. In den Einstellungen kannst du ihn wieder löschen.',
+          'The app remembers your name from this game on this device: Next time it recognizes your side by itself. You can delete it again in the settings.') }),
+      ];
+      foot = [back(importBackStep(imp)), cancel];
+    } else if (imp.step === 'options') {
+      const det = imp.detected, sideName = importPlayer(imp.game.headers, imp.side, 28), letter = imp.side === C.BLACK ? 'b' : 'w';
+      const cands = det ? det.candidates.map((c) => c.id).filter((id) => knownOpening(id) && openingById(id).side === letter) : [];
+      const rest = openings().filter((o) => o.side === letter && !cands.includes(o.id));
+      const option = (o) => h('option', { value: o.id, selected: o.id === imp.opening, text: o.name });
+      const full = (n) => Math.ceil(n / 2);
+      let found;
+      if (!det) found = t('Der Coach hat keine Eröffnung aus seinem Buch erkannt.', 'The coach did not recognize an opening from its book.');
+      else if (det.ambiguous) {
+        found = t(`Der Anfang passt zu mehreren Eröffnungen (${cands.slice(0, 3).map((id) => openingById(id).name).join(', ')}${cands.length > 3 ? ' …' : ''}). Wähle eine aus – sonst bespricht der Coach die Partie ohne Eröffnungsbuch.`,
+          `The start fits several openings (${cands.slice(0, 3).map((id) => openingById(id).name).join(', ')}${cands.length > 3 ? ' …' : ''}). Choose one – otherwise the coach reviews the game without an opening book.`);
+      } else {
+        found = t(`Erkannt: ${openingById(det.id).name}, ${movesWord(full(det.plies))} nach Buch.`, `Recognized: ${openingById(det.id).name}, ${movesWord(full(det.plies))} by the book.`);
+      }
+      const estimate = () => {
+        const steps = importSteps(imp.depth), dur = durationText(steps * (importSpeed[imp.depth] || importSpeed.full), false);
+        const count = t(`${steps} ${steps === 1 ? 'Stellung' : 'Stellungen'}, ${dur}.`, `${steps} ${steps === 1 ? 'position' : 'positions'}, ${dur}.`);
+        return (imp.depth === 'fast'
+          ? t('Schnell: kürzere Berechnung; Züge aus dem Eröffnungsbuch werden nicht nachgerechnet. ', 'Quick: shorter calculation; moves from the opening book are not recalculated. ')
+          : t('Gründlich: so genau wie in einer laufenden Partie. ', 'Thorough: as precise as in a live game. ')) + count
+          + (imp.depth === 'fast' && !imp.depthSet ? t(' Für längere Partien ist „Schnell“ vorgewählt.', ' For longer games “Quick” is preselected.') : '');
+      };
+      const estimateLine = h('p', { class: 'help', id: 'importEstimate', 'aria-live': 'polite', text: estimate() });
+      body = [
+        gameLine(),
+        h('p', { class: 'imp-line', id: 'importSideLine', 'data-side': letter }, t(`Du hattest ${sideWord(imp.side)}`, `You played ${sideWord(imp.side)}`) + (sideName ? ` (${sideName})` : '') + '. ',
+          h('button', { type: 'button', class: 'linkbtn', id: 'importSideChange', text: t('ändern', 'change'), 'aria-label': t('Farbe ändern', 'Change color'), onclick: () => importGo('side') })),
+        imp.game.partial ? h('p', { class: 'help', id: 'importPartialNote', text: t(`Besprochen wird der lesbare Anfang der Notation (${movesWord(full(imp.game.plies))}).`, `The readable start of the notation will be reviewed (${movesWord(full(imp.game.plies))}).`) }) : null,
+        imp.game.truncated ? h('p', { class: 'help', text: t('Die Partie ist sehr lang; besprochen werden die ersten 300 Züge.', 'The game is very long; the first 300 moves will be reviewed.') }) : null,
+        h('div', { class: 'field' },
+          h('label', { class: 'legend', for: 'importOpening', text: t('Eröffnung', 'Opening') }),
+          h('p', { class: 'imp-line', id: 'importDetected', 'data-id': det ? det.id : '', 'data-ambiguous': det && det.ambiguous ? '1' : '0', text: found }),
+          h('select', { class: 'select', id: 'importOpening', value: imp.opening, 'aria-describedby': 'importDetected importOpeningHelp', onchange: (e) => { imp.opening = e.target.value; estimateLine.textContent = estimate(); } },
+            cands.length ? h('optgroup', { label: t('Passt zum Anfang der Partie', 'Fits the start of the game') }, cands.map((id) => option(openingById(id)))) : null,
+            h('optgroup', { label: cands.length ? t('Andere Eröffnungen', 'Other openings') : t('Eröffnungen', 'Openings') }, rest.map(option)),
+            h('option', { value: '', selected: imp.opening === '', text: t('Ohne Eröffnungsbuch', 'Without an opening book') })),
+          h('p', { class: 'help', id: 'importOpeningHelp', text: t('Mit Eröffnungsbuch vergleicht der Coach deine Züge mit der Theorie dieser Eröffnung; ohne Buch urteilt er allein nach seiner Berechnung.',
+            'With an opening book the coach compares your moves with the theory of this opening; without a book it judges by its own calculation alone.') })),
+        h('fieldset', { class: 'field' }, h('legend', { text: t('Analyse', 'Analysis') }),
+          segmented('importDepth', [['full', t('Gründlich', 'Thorough')], ['fast', t('Schnell', 'Quick')]], imp.depth, (v) => { imp.depth = v; imp.depthSet = true; estimateLine.textContent = estimate(); }),
+          estimateLine),
+        imp.note ? h('div', { class: 'alert alert-info', id: 'importNote', role: 'status' }, h('p', { text: loc(imp.note) })) : null,
+      ];
+      foot = [back(importBackStep(imp)), cancel, h('button', { type: 'submit', class: 'btn btn-primary', id: 'importStart', text: t('Analyse starten', 'Start analysis') })];
+      submit = importStart;
+    } else if (imp.step === 'run') {
+      body = [
+        gameLine(),
+        h('p', { class: 'imp-ask', id: 'importProgress', text: importProgressText(imp) }),
+        h('progress', { class: 'imp-bar', id: 'importBar', max: String(Math.max(1, imp.total)), value: imp.done, 'aria-label': t('Fortschritt der Analyse', 'Progress of the analysis') }),
+        h('p', { class: 'help', id: 'importEta', text: importEtaText(imp) }),
+        h('p', { class: 'help', text: t('Der Coach rechnet jede Stellung durch, in der du am Zug warst. Dieses Fenster bleibt so lange offen.', 'The coach calculates every position in which it was your move. This window stays open in the meantime.') }),
+        h('div', { class: 'sr-only', id: 'importSay', 'aria-live': 'polite' }),
+      ];
+      foot = [h('button', { type: 'button', class: 'btn', id: 'importCancel', text: t('Analyse abbrechen', 'Cancel analysis'), onclick: importCancel })];
+    } else {
+      const err = imp.error, part = imp.partial;
+      body = [
+        h('p', { class: 'prose', text: t('Hast du anderswo gespielt – auf Chess.com, auf Lichess oder am Brett? Füge die Notation der Partie ein oder öffne die Datei: Der Coach geht sie mit dir durch wie eine Partie aus dieser App.',
+          'Did you play somewhere else – on Chess.com, on Lichess or over the board? Paste the notation of the game or open the file: The coach goes through it with you like a game from this app.') }),
+        h('div', { class: 'field' },
+          h('label', { class: 'legend', for: 'importText', text: t('Notation der Partie (PGN)', 'Notation of the game (PGN)') }),
+          h('textarea', { class: 'pgn', id: 'importText', rows: '8', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-describedby': 'importError importWhere', 'aria-invalid': err ? 'true' : null,
+            placeholder: t('1. e4 e5 2. Sf3 Sc6 3. Lc4 …', '1. e4 e5 2. Nf3 Nc6 3. Bc4 …'), value: imp.text }),
+          h('div', { class: 'alert import-error', id: 'importError', role: 'alert', hidden: !err },
+            h('div', null, h('p', { text: err ? loc(err) : '' }),
+              part ? h('button', { type: 'button', class: 'btn btn-small', id: 'importPartial', text: t(`Bis hierher ansehen (${movesWord(Math.ceil(part.plies / 2))})`, `Review up to here (${movesWord(Math.ceil(part.plies / 2))})`), onclick: () => importPick(part) }) : null)),
+          h('div', { class: 'actions' },
+            h('button', { type: 'button', class: 'btn btn-small', id: 'btnImportFile', text: t('Datei wählen …', 'Choose file…'), onclick: () => $('importFile').click() }),
+            h('input', { type: 'file', id: 'importFile', accept: '.pgn,.txt,text/plain', hidden: true, tabindex: '-1', 'aria-hidden': 'true',
+              onchange: (e) => { const f = e.target.files && e.target.files[0]; if (f) importFile(f); } })),
+          h('p', { class: 'help', text: t('Du kannst die Datei auch in dieses Fenster ziehen.', 'You can also drag the file into this window.') })),
+        h('p', { class: 'help', id: 'importWhere', text: t('Wo finde ich die Notation? Chess.com und Lichess bieten bei jeder beendeten Partie eine Funktion zum Teilen oder Exportieren an – dort steht sie als „PGN“ zum Kopieren oder als Datei zum Herunterladen.',
+          'Where do I find the notation? Chess.com and Lichess offer a share or export function for every finished game – there you will find it as “PGN” to copy or as a file to download.') }),
+        h('p', { class: 'help', id: 'importPrivacy', text: t('Die Partie wird nur auf diesem Gerät gelesen und ausgewertet – nichts davon wird übertragen.', 'The game is read and analyzed on this device only – none of it is transmitted.') }),
+      ];
+      foot = [cancel, h('button', { type: 'submit', class: 'btn btn-primary', id: 'importNext', text: t('Weiter', 'Next') })];
+      submit = () => importParse($('importText').value);
+    }
+    d.setAttribute('data-step', imp.step);
+    dialogShell(d, 'importTitle', t('Eigene Partie einlesen', 'Import a game of your own'), body, foot, submit);
+    const target = keep ? $(keep) : null;
+    if (target && d.contains(target) && !target.disabled) target.focus({ preventScroll: true });
+  }
+
+  /** Datei in den Dialog ziehen; Escape schließt ihn sofort (und bricht eine laufende Analyse ab). Einmal beim Start angemeldet. */
+  function initImportDialog() {
+    const d = $('dlgImport');
+    const hasFile = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    d.addEventListener('cancel', (e) => { e.preventDefault(); closeImport(); });
+    // Schließen über das Kreuz; das Ereignis kommt verzögert – ist der Dialog inzwischen wieder offen, gilt es nicht mehr
+    d.addEventListener('close', () => { if (IMP && !d.open) importClosed(); });
+    d.addEventListener('dragover', (e) => {
+      if (!hasFile(e)) return;
+      e.preventDefault(); // sonst öffnete der Browser die Datei anstelle der App
+      const ok = !!IMP && IMP.step === 'input';
+      e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+      d.classList.toggle('dropping', ok);
+    });
+    d.addEventListener('dragleave', () => d.classList.remove('dropping'));
+    d.addEventListener('drop', (e) => {
+      d.classList.remove('dropping');
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) importFile(f);
+    });
+  }
+
+  // ----- Anzeige: Rückblick und Liste -----
+
+  /** Übersicht des Rückblicks im Coach-Reiter (am Ende und am Anfang der eingelesenen Partie). */
+  function importCard() {
+    const imp = (T && T.imp) || { taken: false, ids: [], game: {} }, hd = G.headers || {}, sum = G.summary || gameSummary();
+    const date = importDate(hd.Date), n = (G.mistakes || []).length;
+    const card = h('section', { class: 'card', id: 'importCard', 'data-side': G.userSide === C.BLACK ? 'b' : 'w', 'data-opening': G.book ? G.openingId : '', 'data-lang': G.lang || '' },
+      h('div', { class: 'kicker kicker-coach', text: t('Eingelesene Partie', 'Imported game') }),
+      h('h2', { class: 'h2', id: 'importHeadline', text: G.title }),
+      h('p', { id: 'importWho', text: importPairing(hd, 28) + (date ? ', ' + date : '') + ' · ' + t(`Du hattest ${sideWord(G.userSide)}.`, `You played ${sideWord(G.userSide)}.`) }),
+      h('p', { class: 'help', id: 'importBook', text: G.book
+        ? t(`Besprochen mit dem Eröffnungsbuch „${G.opening.name}“.`, `Reviewed with the opening book “${G.opening.name}”.`)
+        : t('Besprochen ohne Eröffnungsbuch: Der Coach urteilt allein nach seiner Berechnung.', 'Reviewed without an opening book: The coach judges by its own calculation alone.') }));
+    if (imp.game && imp.game.partial) card.appendChild(h('p', { class: 'help', text: t('Besprochen wird nur der lesbare Anfang der Notation.', 'Only the readable start of the notation is reviewed.') }));
+    if (G.truncated) card.appendChild(h('p', { class: 'help', text: t('Die Partie ist sehr lang; besprochen werden die ersten 300 Züge.', 'The game is very long; the first 300 moves are reviewed.') }));
+    if (sum.moves) card.appendChild(statsBlock(sum));
+    if (sum.moments.length) {
+      card.appendChild(h('div', { class: 'h3', text: t('Die Schlüsselmomente', 'The key moments') }));
+      card.appendChild(h('ul', { class: 'branches', id: 'importMoments' }, sum.moments.slice(0, 6).map((m) =>
+        h('li', { class: 'branch' }, h('b', { text: m.label }), ' – ' + m.title + (m.best ? t(`, besser ${m.best.sanDe}`, `, better ${m.best.sanDe}`) : '') + '.',
+          h('button', { type: 'button', class: 'linkbtn', text: t('ansehen', 'view'), 'aria-label': t(`${m.label} ansehen`, `View ${m.label}`), onclick: () => { setView(m.ply); focusPanel('Coach'); } })))));
+    }
+    // Ohne Eröffnungsbuch passt der letzte Rat aus Coach.summary nicht („Wiederhole die Hauptvariante im Reiter Strategie“):
+    // Er steht dort immer am Ende und genau dann, wenn kein Buchzug gezählt wurde und mindestens sechs Züge bewertet sind.
+    const lessons = !G.book && !sum.counts.book && sum.moves >= 6 ? sum.lessons.slice(0, -1) : sum.lessons;
+    if (lessons.length) {
+      card.appendChild(h('div', { class: 'h3', text: t('Für die nächste Partie', 'For the next game') }));
+      card.appendChild(h('ul', { class: 'bullets' }, lessons.map((text) => h('li', { text }))));
+    }
+    // Fehler als Aufgaben ins Fehlertraining übernehmen – erst auf Wunsch
+    const box = h('div', { class: 'advice', id: 'importMistakes', 'data-count': String(n), 'data-taken': imp.taken ? '1' : '0' },
+      h('div', { class: 'kicker kicker-coach', text: t('Fehlertraining', 'Mistake training') }));
+    if (!n) {
+      box.appendChild(h('p', { text: t('In dieser Partie gab es keinen Fehler, aus dem sich eine Aufgabe machen lässt.', 'There was no mistake in this game that could be turned into an exercise.') }));
+    } else if (!imp.taken) {
+      box.appendChild(h('p', { text: t(`${n === 1 ? 'Ein Fehler aus dieser Partie eignet' : n + ' Fehler aus dieser Partie eignen'} sich als Aufgabe: Du bekommst die Stellung noch einmal vorgelegt und suchst den besseren Zug.`,
+        `${n === 1 ? 'One mistake from this game works' : n + ' mistakes from this game work'} as an exercise: You are shown the position once more and look for the better move.`) }));
+      box.appendChild(h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn btn-small btn-primary', id: 'btnImportMistakes', 'data-fk': 'impTake', text: t(`${n} Fehler ins Fehlertraining übernehmen`, `Add ${n} ${n === 1 ? 'mistake' : 'mistakes'} to mistake training`), onclick: takeImportMistakes })));
+    } else {
+      const all = P.bank.length;
+      box.appendChild(h('p', { id: 'importTaken', text: t(`${n === 1 ? '1 Fehler steht' : n + ' Fehler stehen'} jetzt im Fehlertraining (${all} ${all === 1 ? 'Aufgabe' : 'Aufgaben'} in der Sammlung).`,
+        `${n === 1 ? '1 mistake is' : n + ' mistakes are'} now in mistake training (${all} ${all === 1 ? 'exercise' : 'exercises'} in the collection).`) }));
+      if (imp.ids.length) {
+        box.appendChild(h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'btn btn-small', 'data-act': 'import-train', 'data-fk': 'impTrain', text: t('Diese Aufgaben jetzt üben', 'Practice these exercises now'), onclick: () => startPuzzles(true, imp.ids) })));
+        box.appendChild(h('p', { class: 'help', text: t('Das beendet diesen Rückblick. Die Partie findest du im Reiter „Training“ unter „Eingelesene Partien“ wieder.', 'This ends the review. You will find the game again in the “Training” tab under “Imported games”.') }));
+      }
+    }
+    card.appendChild(box);
+    card.appendChild(h('div', { class: 'actions' },
+      h('button', { type: 'button', class: 'btn btn-primary', 'data-act': 'import-walk', 'data-fk': 'impWalk', disabled: G.moves.length < 2, text: t('Partie Zug für Zug durchgehen', 'Go through the game move by move'), onclick: () => { setView(1); focusPanel('Coach'); } }),
+      h('button', { type: 'button', class: 'btn', 'data-act': 'train-back', 'data-fk': 'impBack', text: t('Zurück zur Partie', 'Back to the game'), onclick: leaveTraining })));
+    card.appendChild(h('p', { class: 'help', text: t('Blättere mit den Pfeilen unter dem Brett oder mit den Pfeiltasten, oder tippe im Reiter „Partie“ einen Zug an: Der Coach zeigt dazu sein Urteil, die Antwort deines Gegners und seine Empfehlung.',
+      'Step through with the arrows below the board or with the arrow keys, or tap a move in the “Game” tab: The coach shows its verdict, the reply of your opponent and its recommendation.') }));
+    return card;
+  }
+
+  /** Reiter „Training“, Abschnitt Fortschritt: die zuletzt eingelesenen Partien und der Einstieg zum Einlesen. */
+  function importsBlock() {
+    const list = SC.Profile.importList(P);
+    const out = [
+      h('div', { class: 'h3', id: 'importsTitle', text: t('Eingelesene Partien', 'Imported games') }),
+      h('p', { class: 'help', id: 'importsInfo', text: list.length
+        ? t('Partien, die du anderswo gespielt und hier eingelesen hast. Sie zählen nicht zur Bilanz oben. Antippen bespricht eine Partie noch einmal.', 'Games you played elsewhere and imported here. They do not count toward the record above. Tap a game to review it again.')
+        : t('Hast du anderswo gespielt, etwa auf Chess.com oder Lichess? Lies die Partie ein, und der Coach bespricht sie mit dir.', 'Did you play somewhere else, for example on Chess.com or Lichess? Import the game, and the coach reviews it with you.') }),
+    ];
+    if (list.length) {
+      out.push(h('ul', { class: 'branches', id: 'importList' }, list.map((e) => {
+        const hd = { White: e.white, Black: e.black }, names = importPairing(hd, 22);
+        const meta = [importDate(e.date), e.acc !== null ? t(`Genauigkeit ${pct(e.acc)}`, `accuracy ${pct(e.acc)}`) : '',
+          e.op !== 'frei' && knownOpening(e.op) ? openingById(e.op).name : t('ohne Eröffnungsbuch', 'no opening book')].filter(Boolean).join(' · ');
+        return h('li', { class: 'branch', 'data-import': e.id },
+          h('button', { type: 'button', class: 'linkbtn', text: names, 'aria-label': t(`${names} noch einmal besprechen`, `Review ${names} again`), onclick: () => openImport({ entry: e }) }),
+          h('span', { class: 'muted imp-meta', text: meta }));
+      })));
+    }
+    out.push(h('div', { class: 'actions' },
+      h('button', { type: 'button', class: 'btn btn-small', id: 'btnImportTrain', text: t('Eigene Partie einlesen …', 'Import a game of your own…'), onclick: () => openImport() })));
+    return out;
+  }
+
+  /** Einstellungen, „Datenschutz“: was das Einlesen auf dem Gerät gemerkt hat, mit einer Schaltfläche zum Löschen. */
+  function importStoredBlock() {
+    const names = SC.Profile.importNames(P), n = SC.Profile.importList(P).length;
+    if (!names.length && !n) return null;
+    const parts = [];
+    if (names.length) {
+      const shown = names.map((x) => clip(x, 24)).join(', ');
+      parts.push(t(`${names.length === 1 ? 'dein Name' : 'deine Namen'} aus eingelesenen Partien (${shown})`, `${names.length === 1 ? 'your name' : 'your names'} from imported games (${shown})`));
+    }
+    if (n) parts.push(t(`${n} eingelesene ${n === 1 ? 'Partie' : 'Partien'}`, `${n} imported ${n === 1 ? 'game' : 'games'}`));
+    return h('div', { id: 'importStored', 'data-names': String(names.length), 'data-games': String(n) },
+      h('p', { class: 'help', text: t('Ebenfalls nur auf diesem Gerät gespeichert: ', 'Also stored on this device only: ') + parts.join(t(' und ', ' and ')) + '.' }),
+      h('div', { class: 'actions' },
+        h('button', {
+          type: 'button', class: 'btn btn-small', id: 'btnClearImports', text: t('Namen und eingelesene Partien löschen', 'Delete names and imported games'),
+          onclick: () => {
+            SC.Profile.importsClear(P);
+            save(); renderTrain(); openSettings();
+            $('btnReset').focus();
+            $('announce').textContent = t('Namen und eingelesene Partien sind gelöscht.', 'Names and imported games have been deleted.');
+          },
+        })));
+  }
+
   // ---------- Training-Reiter ----------
 
   let trainOp = null;
@@ -3119,13 +3785,14 @@
       const doing = T.kind === 'puzzle' ? t('Du bist im Fehlertraining.', 'You are in mistake training.')
         : T.kind === 'study' ? t(`Du siehst dir gerade an: ${G.opening.name}.`, `You are looking at: ${G.opening.name}.`)
           : T.kind === 'trap' ? t('Du bist im Fallen-Training.', 'You are in trap training.')
+          : T.kind === 'import' ? t('Du siehst dir eine eingelesene Partie an.', 'You are looking at an imported game.')
           : t(`Du übst gerade: ${G.opening.name}.`, `You are practicing: ${G.opening.name}.`);
       panel.appendChild(h('section', { class: 'card' },
         h('div', { class: 'kicker kicker-coach', text: t('Training läuft', 'Training in progress') }),
         h('p', { text: doing + t(' Deine unterbrochene Partie wartet auf dich.', ' Your interrupted game is waiting for you.') }),
         h('div', { class: 'actions' },
-          h('button', { type: 'button', class: 'btn btn-small btn-primary', text: t('Zum Training', 'Go to training'), onclick: () => selectTab(T && T.kind === 'study' ? 'Plan' : 'Coach') }),
-          h('button', { type: 'button', class: 'btn btn-small', text: t('Training beenden', 'End training'), onclick: leaveTraining }))));
+          h('button', { type: 'button', class: 'btn btn-small btn-primary', text: T.kind === 'import' ? t('Zum Rückblick', 'Go to the review') : t('Zum Training', 'Go to training'), onclick: () => selectTab(T && T.kind === 'study' ? 'Plan' : 'Coach') }),
+          h('button', { type: 'button', class: 'btn btn-small', text: T.kind === 'import' ? t('Rückblick beenden', 'End the review') : t('Training beenden', 'End training'), onclick: leaveTraining }))));
     }
 
     // 1. Lernpfad – mit der einen Eröffnungswahl für den ganzen Reiter
@@ -3255,6 +3922,7 @@
         prog.appendChild(h('p', { class: 'help', text: t('Jeder Punkt fasst sechs Fragen zusammen; die gestrichelte Linie steht für die Hälfte richtig.', 'Each dot sums up six questions; the dashed line stands for half of them correct.') }));
       }
     }
+    importsBlock().forEach((el) => prog.appendChild(el));
     panel.appendChild(prog);
     panel.scrollTop = keepScroll;
   }
@@ -3282,7 +3950,9 @@
     }
     sp.svg.removeAttribute('aria-hidden');
     sp.svg.setAttribute('role', 'img');
-    sp.svg.setAttribute('aria-label', t('Verlauf der Stellungsbewertung aus deiner Sicht. Oben steht es gut für dich, unten gut für den Computer.', 'Course of the evaluation from your point of view. At the top things look good for you, at the bottom good for the computer.'));
+    sp.svg.setAttribute('aria-label', G.imported
+      ? t('Verlauf der Stellungsbewertung aus deiner Sicht. Oben steht es gut für dich, unten gut für deinen Gegner.', 'Course of the evaluation from your point of view. At the top things look good for you, at the bottom good for your opponent.')
+      : t('Verlauf der Stellungsbewertung aus deiner Sicht. Oben steht es gut für dich, unten gut für den Computer.', 'Course of the evaluation from your point of view. At the top things look good for you, at the bottom good for the computer.'));
     const wrap = h('button', { type: 'button', class: 'graph', id: 'evalGraph', title: t('Antippen, um zu dieser Stelle der Partie zu springen', 'Tap to jump to this point of the game'),
       onclick: (e) => {
         const r = e.currentTarget.getBoundingClientRect();
@@ -3290,7 +3960,9 @@
         setView(ply >= G.moves.length ? null : ply);
       } }, sp.svg);
     return h('div', null, h('div', { class: 'h3', text: t('Partieverlauf', 'Course of the game') }), wrap,
-      h('p', { class: 'help', text: t('Oben steht es gut für dich, unten gut für den Computer. Punkte markieren Fehler. Antippen springt zur Stellung.', 'At the top things look good for you, at the bottom good for the computer. Dots mark mistakes. Tap to jump to the position.') }));
+      h('p', { class: 'help', text: G.imported
+        ? t('Oben steht es gut für dich, unten gut für deinen Gegner. Punkte markieren Fehler. Antippen springt zur Stellung.', 'At the top things look good for you, at the bottom good for your opponent. Dots mark mistakes. Tap to jump to the position.')
+        : t('Oben steht es gut für dich, unten gut für den Computer. Punkte markieren Fehler. Antippen springt zur Stellung.', 'At the top things look good for you, at the bottom good for the computer. Dots mark mistakes. Tap to jump to the position.') }));
   }
 
   // ---------- Reiter, Layout, Trennlinie ----------
@@ -3507,7 +4179,8 @@
   function relocalize(std) {
     for (const g of [G, T && T.stash]) {
       if (!g) continue;
-      try { relocalizeGame(g, std || new Set()); } catch (err) { /* im Zweifel bleiben einzelne Texte in der alten Sprache */ }
+      // der Rückblick einer eingelesenen Partie wird aus den aufbewahrten Berechnungen ganz neu gebaut
+      try { if (g.imported) relocalizeImport(); else relocalizeGame(g, std || new Set()); } catch (err) { /* im Zweifel bleiben einzelne Texte in der alten Sprache */ }
     }
   }
 
@@ -3529,6 +4202,7 @@
     applyStaticTexts();
     $('announce').textContent = '';
     if (W) drawWelcome(); // ein offener Einstieg erscheint sofort in der neuen Sprache
+    if (IMP) redrawImport(); // ebenso der Dialog „Eigene Partie einlesen“ – auch während die Analyse läuft
     if (!G) return;
     relocalize(std);
     const prop = G.proposal && G.status === 'user' ? G.proposal : null;
@@ -3729,13 +4403,14 @@
         })),
       h('div', { class: 'h3', text: t('Datenschutz', 'Privacy') }),
       h('p', { class: 'help', text: t('Schachcoach rechnet vollständig auf deinem Gerät. Es werden keine Daten übertragen, es gibt kein Konto und keine Werbung. Spielstand und Einstellungen liegen nur lokal in dieser App.', 'Schachcoach runs entirely on your device. No data is transmitted, there is no account and no advertising. Your game and settings are stored only locally in this app.') }),
+      importStoredBlock(),
       h('div', { class: 'actions' },
         h('button', {
           type: 'button', class: 'btn btn-small', id: 'btnReset', text: t('Gespeicherte Daten löschen', 'Delete saved data'),
           onclick: async () => {
             closeDialog(d);
             const ok = await confirmDialog(t('Gespeicherte Daten löschen?', 'Delete saved data?'),
-              t('Die laufende Partie, dein Lernstand (Partiearchiv, Fehlersammlung, Übungsergebnisse) und alle Einstellungen werden entfernt. Das lässt sich nicht rückgängig machen.', 'The current game, your learning progress (game archive, mistake collection, practice results) and all settings will be removed. This cannot be undone.'),
+              t('Die laufende Partie, dein Lernstand (Partiearchiv, Fehlersammlung, Übungsergebnisse, eingelesene Partien) und alle Einstellungen werden entfernt. Das lässt sich nicht rückgängig machen.', 'The current game, your learning progress (game archive, mistake collection, practice results, imported games) and all settings will be removed. This cannot be undone.'),
               t('Löschen', 'Delete'));
             if (!ok) return;
             try { localStorage.removeItem(STORE_KEY); } catch (err) { /* nichts gespeichert */ }
@@ -3826,6 +4501,8 @@
           'For every opening there are typical traps as exercises. Sometimes you are to avoid a tempting move – if you play it anyway, the board shows the refutation – and sometimes you are to punish a mistake of your opponent. Only what works without a wrong attempt and without a hint counts as solved “on the first try”. If you fall for one of these traps in a game, the coach says so after the move and brings it back in training.')),
         h('li', null, h('b', { text: t('Aus Fehlern lernen: ', 'Learn from mistakes: ') }), t('Fehler und grobe Fehler aus deinen Partien werden gesammelt. Im Fehlertraining bekommst du die Stellung noch einmal und suchst den besseren Zug. Gelöste Aufgaben kommen nach einem, vier und zwölf Tagen wieder; nach vier richtigen Lösungen in Folge gelten sie als gelernt.',
           'Mistakes and blunders from your games are collected. In mistake training you get the position once more and look for the better move. Solved exercises come back after one, four and twelve days; after four correct solutions in a row they count as learned.')),
+        h('li', null, h('b', { text: t('Eigene Partien einlesen: ', 'Importing your own games: ') }), t('Hast du anderswo gespielt, etwa auf Chess.com, auf Lichess oder am Brett? Unter „Eigene Partie einlesen“ (Reiter „Partie“ und „Training“) fügst du die Notation (PGN) ein oder öffnest die Datei. Der Coach rechnet die Partie durch und bespricht sie wie eine Partie aus dieser App; die Fehler kannst du ins Fehlertraining übernehmen. Eingelesene Partien zählen nicht für Lernpfad und Bilanz.',
+          'Did you play somewhere else, for example on Chess.com, on Lichess or over the board? Under “Import a game of your own” (“Game” and “Training” tabs) you paste the notation (PGN) or open the file. The coach calculates the game and reviews it like a game from this app; you can add the mistakes to mistake training. Imported games do not count toward the learning path or your record.')),
         h('li', null, h('b', { text: t('Fortschritt: ', 'Progress: ') }), t('Bilanz, Genauigkeit und Buchtiefe je Eröffnung. Alles bleibt auf diesem Gerät gespeichert.', 'Record, accuracy and book depth for each opening. Everything stays stored on this device.')),
         h('li', { text: t('Ein Training unterbricht die laufende Partie nur – danach geht sie an derselben Stelle weiter.', 'Training only interrupts the current game – afterwards it continues at the same point.') })),
       h('div', { class: 'h3', text: t('Bedienung', 'Controls') }),
@@ -4033,6 +4710,7 @@
     else if (name === 'help') openHelp();
     else if (name === 'strategy') selectTab('Plan');
     else if (name === 'training') selectTab('Train');
+    else if (name === 'import') openImport();
   }
 
   function start(data) {
@@ -4087,6 +4765,7 @@
       else if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
     });
     initSplitter();
+    initImportDialog();
     window.addEventListener('resize', layout);
     if (window.ResizeObserver) new ResizeObserver(layout).observe($('paneBoard'));
 
@@ -4102,12 +4781,23 @@
 
   window.SchachCoach = {
     command,
+    /**
+     * Nur für Tests: kleineres Rechenbudget für die Analyse eingelesener Partien, z. B. { timeMs: 60, minDepth: 2, maxMs: 300 }
+     * (Felder wie die Optionen von SC.Pgn.reviewPlan; die Grenzen dort gelten weiter). null stellt den Normalzustand her.
+     */
+    set importBudget(v) { importTestBudget = v && typeof v === 'object' ? v : null; },
+    get importBudget() { return importTestBudget; },
     /** Liefert die eingestellte Sprache; mit Angabe ('de' | 'en') wird sie vorher gewechselt. */
     language: (lang) => { if (lang) setLanguage(lang); return I18n.lang; },
     state: () => Object.assign(snapshot(), {
       training: T ? Object.assign({ kind: T.kind, moves: G.moves.slice(), status: G.status, state: (G.puzzle || G.drill || G.trap || {}).state || '' },
         // Fallen-Training: Kennung der Aufgabe, Stand in der Lösung, Runde
-        G.trap ? { trap: G.trap.item.id, step: G.trap.step, queue: T.queue.slice(), idx: T.idx, preview: G.preview ? G.preview.idx : -1 } : null) : null,
+        G.trap ? { trap: G.trap.item.id, step: G.trap.step, queue: T.queue.slice(), idx: T.idx, preview: G.preview ? G.preview.idx : -1 } : null,
+        // Rückblick einer eingelesenen Partie: Seite, Eröffnung, Ausgang, Urteile und Fehler für das Fehlertraining
+        G.imported ? { side: G.userSide, opening: G.openingId, book: !!G.book, title: G.title, result: G.result, view: G.view, fb: G.fb, turns: Object.keys(G.turns).length,
+          evals: Object.keys(G.evals).length, mistakes: (G.mistakes || []).length, taken: !!(T.imp && T.imp.taken), lang: G.lang } : null) : null,
+      /** der Dialog „Eigene Partie einlesen“ (Schritt, Fortschritt der Analyse) oder null */
+      import: IMP ? { step: IMP.step, done: IMP.done, total: IMP.total, depth: IMP.depth, side: IMP.side, opening: IMP.opening, games: IMP.games.length } : null,
       /** die offene Frage des „Vorausdenkens“ (Art und Zustand) oder null */
       quiz: G && G.quiz ? { kind: G.quiz.kind, state: G.quiz.state } : null,
     }),

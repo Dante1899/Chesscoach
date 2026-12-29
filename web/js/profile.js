@@ -13,7 +13,15 @@
  *   traps[id]      Fallen-Training (traps.js): seen = wie oft die Aufgabe bearbeitet wurde, ok = davon auf Anhieb gelöst,
  *                  streak = richtige Lösungen in Folge (bestimmt den Abstand bis zur Wiederholung), t = zuletzt
  *                  bearbeitet, due = nächste Wiederholung. Welche Kennungen es gibt, weiß nur traps.js: Unbekannte
- *                  Einträge bleiben beim Laden stehen (begrenzt) und werden mit pruneTraps() entfernt. */
+ *                  Einträge bleiben beim Laden stehen (begrenzt) und werden mit pruneTraps() entfernt.
+ *   imports        Eigene Partien, die eingelesen wurden (PGN, siehe pgn.js) – bewusst getrennt vom Partiearchiv `games`,
+ *                  damit Lernpfad, Statistik und die Vorschläge des Coachs nur gespielte Partien sehen.
+ *                  names: bis zu 5 Namen, unter denen der Lernende anderswo spielt (der zuletzt bestätigte zuerst);
+ *                  list: die letzten 10 eingelesenen Partien, die jüngste zuletzt, je Eintrag { id, t, white, black, date,
+ *                  event, result ('1-0' | '0-1' | '1/2-1/2' | '*'), term (Kopfzeile Termination), side, op (Eröffnung des
+ *                  Rückblicks, 'frei' = ohne Buch), acc, n, mis, bl, part (nur ein lesbarer Anfang), moves (Züge als
+ *                  „e2e4 e7e5 …“, höchstens 600) }. Namen und Kopfzeilen stammen aus fremden Dateien: Sie werden gekürzt
+ *                  und von Steuerzeichen befreit; die Züge prüft app.js vor dem Öffnen noch einmal mit SC.Pgn.sanitizeGame. */
 (function (root) {
   'use strict';
   const SC = root.SC = root.SC || {};
@@ -32,9 +40,13 @@
   const PREDICT_KINDS = ['reply', 'plan'], MAX_LOG = 60, LOG_BLOCK = 6, MAX_COUNT = 1e6;
   /** Fallen-Training: Kennung einer Falle und Obergrenze für die Zahl der Einträge. */
   const TRAP_ID = /^[a-z0-9][a-z0-9-]{0,59}$/, MAX_TRAPS = 300, MAX_STREAK = 9;
+  /** Eingelesene Partien: Obergrenzen für Liste, Namen, Textlängen und Züge. */
+  const MAX_IMPORTS = 10, MAX_NAMES = 5, NAME_LEN = 40, HEAD_LEN = 60, MAX_IMPORT_PLIES = 600;
+  const PGN_RESULTS = ['1-0', '0-1', '1/2-1/2', '*'];
 
   function emptyPredict() { return { reply: { n: 0, ok: 0 }, plan: { n: 0, ok: 0 }, log: '' }; }
-  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {}, predict: emptyPredict(), traps: {} }; }
+  function emptyImports() { return { names: [], list: [] }; }
+  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {}, predict: emptyPredict(), traps: {}, imports: emptyImports() }; }
 
   const int = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : dflt);
   const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
@@ -113,7 +125,95 @@
         count++;
       }
     }
+    const im = raw.imports;
+    if (im && typeof im === 'object' && !Array.isArray(im)) {
+      if (Array.isArray(im.names)) {
+        for (const x of im.names.slice(0, 4 * MAX_NAMES)) {
+          const name = cleanText(x, NAME_LEN);
+          if (name && p.imports.names.length < MAX_NAMES && !p.imports.names.some((y) => sameName(y, name))) p.imports.names.push(name);
+        }
+      }
+      if (Array.isArray(im.list)) {
+        for (const x of im.list.slice(-MAX_IMPORTS)) { const e = cleanImport(x); if (e) p.imports.list.push(e); }
+      }
+    }
     return p;
+  }
+
+  // ---------- Eingelesene Partien ----------
+
+  /** Text aus fremder Quelle (Kopfzeilen einer PGN-Datei): ohne Steuer- und Richtungszeichen, Leerraum zusammengefasst, gekürzt. */
+  function cleanText(x, max) {
+    if (typeof x !== 'string') return '';
+    return x.slice(0, 4 * max).replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  }
+  const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+  /** Zugfolge „e2e4 e7e5 …“ prüfen (nur die Form; ob die Züge regelgerecht sind, prüft SC.Pgn.sanitizeGame). */
+  function cleanMoves(x) {
+    const list = Array.isArray(x) ? x : typeof x === 'string' ? (x.length > 6 * MAX_IMPORT_PLIES ? null : x.split(' ').filter(Boolean)) : null;
+    if (!list || !list.length || list.length > MAX_IMPORT_PLIES || !list.every((u) => typeof u === 'string' && UCI.test(u))) return '';
+    return list.join(' ');
+  }
+  function cleanImport(x) {
+    if (!x || typeof x !== 'object') return null;
+    const moves = cleanMoves(x.moves);
+    if (!moves) return null;
+    return {
+      id: typeof x.id === 'string' && /^[a-z0-9]{1,40}$/.test(x.id) ? x.id : 'i' + int(x.t, 0, 1e14, 0).toString(36),
+      t: int(x.t, 0, 1e14, 0), white: cleanText(x.white, HEAD_LEN), black: cleanText(x.black, HEAD_LEN), date: cleanText(x.date, 20),
+      event: cleanText(x.event, HEAD_LEN), result: PGN_RESULTS.includes(x.result) ? x.result : '*', term: cleanText(x.term, HEAD_LEN),
+      side: x.side === 1 ? 1 : 0, op: typeof x.op === 'string' && OP_ID.test(x.op) ? x.op : 'frei', acc: Number.isFinite(x.acc) ? int(x.acc, 0, 100, null) : null,
+      n: int(x.n, 0, 400, 0), mis: int(x.mis, 0, 400, 0), bl: int(x.bl, 0, 400, 0), part: x.part === true, moves,
+    };
+  }
+  function importsOf(p) {
+    if (!p.imports || typeof p.imports !== 'object' || Array.isArray(p.imports)) p.imports = emptyImports();
+    if (!Array.isArray(p.imports.names)) p.imports.names = [];
+    if (!Array.isArray(p.imports.list)) p.imports.list = [];
+    return p.imports;
+  }
+
+  /** Namen, unter denen der Lernende anderswo spielt – der zuletzt bestätigte zuerst. */
+  function importNames(p) { return p && typeof p === 'object' ? importsOf(p).names.slice() : []; }
+
+  /**
+   * Merkt einen bestätigten Namen (höchstens fünf; der neue rückt nach vorn, der älteste fällt weg). Platzhalter wie „?“
+   * oder „Anonymous“ sagen nichts über den Lernenden und werden nicht gemerkt. Liefert true, wenn der Name jetzt vorn steht.
+   */
+  function importName(p, name) {
+    if (!p || typeof p !== 'object') return false;
+    const clean = cleanText(name, NAME_LEN);
+    if (!clean || /^(\?+|-+|anonymous|anonym|nn|n\.n\.|unknown|unbekannt)$/i.test(clean)) return false;
+    const im = importsOf(p);
+    im.names = [clean].concat(im.names.filter((x) => typeof x === 'string' && !sameName(x, clean))).slice(0, MAX_NAMES);
+    return true;
+  }
+
+  /**
+   * Legt eine eingelesene Partie in der Liste ab (höchstens zehn, die älteste fällt weg). Dieselbe Partie (gleiche Züge
+   * und gleiche Namen) gibt es nur einmal: Sie wird aktualisiert und rückt ans Ende. Liefert den Eintrag oder null.
+   */
+  function importAdd(p, entry, now) {
+    if (!p || typeof p !== 'object') return null;
+    const e = cleanImport(Object.assign({}, entry, { t: now }));
+    if (!e) return null;
+    const im = importsOf(p);
+    const old = im.list.find((x) => x && x.moves === e.moves && x.white === e.white && x.black === e.black);
+    if (old) e.id = old.id;
+    else if (!entry || typeof entry.id !== 'string' || !/^[a-z0-9]{1,40}$/.test(entry.id) || im.list.some((x) => x && x.id === e.id)) e.id = 'i' + int(now, 0, 1e14, 0).toString(36) + Math.floor(Math.random() * 46656).toString(36);
+    im.list = im.list.filter((x) => x && x !== old).concat([e]).slice(-MAX_IMPORTS);
+    return e;
+  }
+
+  /** Die eingelesenen Partien, die jüngste zuerst. */
+  function importList(p) { return p && typeof p === 'object' ? importsOf(p).list.slice().reverse() : []; }
+
+  /** Vergisst gemerkte Namen und eingelesene Partien. Liefert true, wenn es etwas zu vergessen gab. */
+  function importsClear(p) {
+    if (!p || typeof p !== 'object') return false;
+    const im = importsOf(p), had = im.names.length + im.list.length > 0;
+    p.imports = emptyImports();
+    return had;
   }
 
   /** Legt eine beendete Partie ab oder aktualisiert sie (gleiche id), z. B. wenn ein Urteil nachträglich eintrifft. */
@@ -325,6 +425,7 @@
   SC.Profile = {
     empty, sanitize, recordGame, addMistake, removeMistake, due, grade, drillResult, fact, setFact, stats, predictAnswer, predictStats,
     trapEntry, trapResult, trapDue, trapIsDue, trapSolved, pruneTraps,
+    importNames, importName, importAdd, importList, importsClear,
     INTERVALS, DAY,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = SC.Profile;
