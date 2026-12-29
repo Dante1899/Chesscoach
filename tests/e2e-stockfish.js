@@ -259,6 +259,27 @@ async function main() {
       check('… und wer ihn spielt, bekommt ihn als groben Fehler erklärt (Vergleich mit dem geprüften besten Zug)', q.played < -200 && q.best !== 'd1e1' && q.quality === 'blunder', `${q.played} ${q.best} ${q.quality}`);
     }
 
+    // --- 5c. Gegenprobe an den Fallen: In keiner „Nicht hereinfallen“-Stellung darf der Verlustzug der beste sein ---
+    // (Ohne Gegenprobe empfiehlt dieses Stockfish in der Réti-Tartakower-Falle des Caro-Kann den Zug, der ins Matt läuft.)
+    {
+      require(path.join(__dirname, '..', 'web', 'js', 'traps.js'));
+      const avoid = globalThis.SC_TRAPS.filter((x) => x.type === 'avoid').map((x) => ({ id: x.id, line: x.line, tempting: x.tempting }));
+      const res = await p.evaluate(async (list) => {
+        const out = [];
+        for (const x of list) {
+          await H.sf.request('reset');
+          const a = await H.sf.request('analyze', { start: SC.Chess.START_FEN, moves: x.line, multipv: 3, timeMs: 1100, minDepth: 8, maxMs: 6000, threat: false });
+          const bad = a.lines.find((l) => l.move === x.tempting);
+          out.push({ id: x.id, top: a.lines[0].move, best: a.lines[0].score, bad: bad ? bad.score : null, checked: !!(bad && bad.checked) });
+        }
+        return out;
+      }, avoid);
+      const asBest = res.filter((r, i) => r.top === avoid[i].tempting), asGood = res.filter((r) => r.bad !== null && r.best - r.bad < 90);
+      console.log(`     ${res.length} Fallen; Verlustzug durch die Gegenprobe abgewertet: ${res.filter((r) => r.checked).map((r) => r.id).join(', ') || 'keiner'}`);
+      check('Fallen: In keiner Stellung ist der verlockende Verlustzug der beste Zug', res.length >= 30 && asBest.length === 0, asBest.map((r) => r.id).join(', '));
+      check('… und in keiner steht er als fast gleichwertig daneben (weniger als 0,9 Rückstand)', asGood.length === 0, asGood.map((r) => `${r.id} ${r.best}/${r.bad}`).join(', '));
+    }
+
     // --- 6. Vergleich mit dem eigenen Rechenkern auf Stellungen aus dem Messsatz ---
     const all = JSON.parse(fs.readFileSync(path.join(__dirname, 'bench-positions.json'), 'utf8')).positions;
     const step = Math.max(1, Math.floor(all.length / N_POS));
