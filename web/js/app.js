@@ -459,7 +459,10 @@
       }
       // Liegt etwas Konkretes in der Stellung – eine Chance oder eine Drohung –, geht das vor: Dann wird nicht nach dem
       // allgemeinen Plan gefragt (die Antwort „Entwicklung abschließen“ wäre richtig und trotzdem irreführend)
-      if (planQuiz() && (turn.chance || turn.threat || tacticalMoment(G.pos, an, G.userSide))) G.quiz = null;
+      if (planQuiz()) {
+        const why = turn.chance ? 'chance' : turn.threat ? 'threat' : tacticalMoment(G.pos, an, G.userSide);
+        if (why) { G.quiz = null; planSkip = { ply, why }; }
+      }
       if (G.quiz) openPlanQuiz(ply);
       // nur Coach-Bereich und Pfeile auffrischen: eine laufende Figurenauswahl bleibt erhalten
       renderOverlay(); renderEval(); renderCoach();
@@ -946,19 +949,21 @@
    */
   function tacticalMoment(pos, an, userSide) {
     const lines = (an && an.lines) || [], best = lines[0];
-    if (!best) return false;
+    if (!best) return '';
     try {
-      if (Coach.mateIn(best.score) !== 0) return true;
-      if (lines[1] && best.score - lines[1].score >= 150) return true;
-      if (Coach.hangingPieces(pos, userSide).some((x) => x.type !== C.PAWN)) return true;
+      if (Coach.mateIn(best.score) !== 0) return 'mate';
+      if (lines[1] && best.score - lines[1].score >= 150) return 'only-move';
+      if (Coach.hangingPieces(pos, userSide).some((x) => x.type !== C.PAWN)) return 'hanging';
       const m = pos.moveFromUci(best.move);
       if (m && C.mCap(m)) {
         const f = Coach.facts(pos, m);
-        if ((f.capKind === 'free' || f.capKind === 'plain') && f.cap !== C.PAWN) return true;
+        if ((f.capKind === 'free' || f.capKind === 'plain') && f.cap !== C.PAWN) return 'wins-piece';
       }
     } catch (err) { /* im Zweifel wird gefragt */ }
-    return false;
+    return '';
   }
+  /** Zuletzt entfallene Planfrage ({ ply, why }) – für die Tests, damit „keine Frage“ von „Frage vergessen“ unterscheidbar ist. */
+  let planSkip = null;
 
   /** Beschriftung einer Planart in der Stellung, in der gefragt wurde (allgemein gehalten, ohne Felder). */
   function planLabels(ply) {
@@ -4967,7 +4972,9 @@
       const plan = planFor({ pos, book: st.book, analysis: an, userSide: g.userSide, ply, opening: st.opening });
       if (ply === g.moves.length || plan.source !== 'pending') turn.plan = plan;
       else for (const c of turn.plan.candidates || []) c.sanDe = sanOf(pos, c.uci) || c.sanDe; // Analyse nicht mehr da: wenigstens die Notation
-      if (!an) return;
+      // ohne Analyse (nach einem Neuladen) lassen sich Chance und Drohung nicht neu fassen: lieber kein Hinweis als einer in
+      // der alten Sprache – für die laufende Stellung entsteht er neu, sobald die Analyse da ist
+      if (!an) { turn.chance = null; turn.threat = null; return; }
       turn.threat = Coach.threatWarning(pos, an, g.userSide, turn.reply ? turn.reply.warnings : []) || null;
       if (turn.reply && Coach.chance) {
         const before = g.evals[ply - 1];
@@ -5683,6 +5690,8 @@
       analysis: { setting: S.analysis, status: analysisStatus(), engine: (coachEngine && coachEngine.engine) || 'own',
         /** je analysierter Stellung der laufenden Partie, wer gerechnet hat */
         by: G ? Object.keys(G.an).reduce((o, k) => { if (G.an[k]) o[k] = G.an[k].engine || 'own'; return o; }, {}) : {} },
+      /** zuletzt entfallene Planfrage: { ply, why } (Chance, Drohung, Taktik) oder null */
+      planSkip,
       /** die offene Frage des „Vorausdenkens“ (Art und Zustand) oder null */
       quiz: G && G.quiz ? { kind: G.quiz.kind, state: G.quiz.state } : null,
     }),

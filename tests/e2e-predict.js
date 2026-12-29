@@ -653,13 +653,19 @@ const store = (over) => ({ v: 1, settings: Object.assign({}, SETTINGS, over) });
     res = await result(p, 'plan');
     check('English: feedback on a wrong plan with the reason', !!res && res.right === '0' && res.text.includes(`A different plan fits here: “${pk.label}”.`) && res.text.includes(`Your guess “${dE.text}” does not fit here: `) && /^Not quite\. What fits here: /.test(await announce(p)), res ? res.text.replace(/\s+/g, ' ').slice(0, 200) : '');
     await clean(p, 'English: plan feedback without German leftovers');
-  } else check('English: plan question appears after leaving the book', false);
+  } else {
+    // Welcher Zug vom Computer kommt, ist hier offen. Liegt danach etwas Konkretes in der Stellung (Chance, Drohung, Taktik),
+    // entfällt die Planfrage zu Recht – das meldet die App mit dem Grund. Ohne Grund fehlt die Frage.
+    const st = await state(p), skip = st.planSkip;
+    check('English: no plan question only because the position is tactical', !!skip && skip.ply === st.game.moves.length
+      && ['chance', 'threat', 'mate', 'only-move', 'hanging', 'wins-piece'].includes(skip.why) && !(await p.$('#quizCard')), JSON.stringify(skip));
+  }
   await userTurn(p);
   await resign(p);
   s = await state(p);
   score = await text(p, '#predictScore');
   const tot = s.game.pq.r[0] + s.game.pq.p[0], okN = s.game.pq.r[1] + s.game.pq.p[1];
-  check('English: score after the game', score === `Thinking ahead: ${okN} of ${tot} ${tot === 1 ? 'question' : 'questions'} correct.` && tot >= 2, score);
+  check('English: score after the game', score === `Thinking ahead: ${okN} of ${tot} ${tot === 1 ? 'question' : 'questions'} correct.` && tot >= (planEn ? 2 : 1), score);
   await clean(p, 'English: game over without German leftovers');
   await p.click('#tabTrain');
   line = await text(p, '#predictStats');
