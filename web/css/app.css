@@ -648,6 +648,23 @@ button { font: inherit; color: inherit; }
 .trap .h2 { margin: 0; }
 .trap .taglist { margin: 6px 0 10px; }
 .card p.trap-hint { padding: 8px 10px; border-radius: 8px; background: var(--coach-soft); font-size: 15.5px; }
+/* Fallen-Training: Rahmen über der Aufgabe („Worum es geht“) und das Muster danach („Die Falle auf einen Blick“) */
+.trap-brief { margin: 2px 0 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); border-left: 4px solid var(--coach); background: var(--surface-2); }
+.trap-brief .kicker, .trap-gist-box .kicker { margin-bottom: 4px; }
+.card .trap-brief p { margin: 0; font-size: 15.5px; }
+.card .trap-brief p + p { margin-top: 4px; }
+.trap-gist-box { margin: 12px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
+.trap-gist { margin: 0; display: grid; gap: 8px; }
+.trap-gist .gist-row { display: grid; grid-template-columns: minmax(0, 11.5em) minmax(0, 1fr); gap: 2px 12px; align-items: baseline; }
+.trap-gist dt { font-weight: 600; font-size: 14.5px; }
+.trap-gist dd { margin: 0; font-size: 15.5px; }
+.trap-gist .gist-row[data-row="rule"] dd { font-weight: 600; }
+@media (max-width: 520px) { .trap-gist .gist-row { grid-template-columns: 1fr; } }
+/* Auf dem Telefon ist der Coach-Bereich niedrig: Die Frage der Falle bleibt ohne Rollen sichtbar, der Rahmen folgt direkt darunter */
+@media (max-width: 520px) {
+  .trap-state { display: flex; flex-direction: column; }
+  .trap-state > .trap-brief { order: 1; margin: 8px 0 4px; }
+}
 .trap-line { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .trap-line .mainline { margin-top: 4px; }
 .alert > div { min-width: 0; }

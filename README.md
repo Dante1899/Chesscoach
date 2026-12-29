@@ -75,7 +75,9 @@ document is written in German.
   Wiederholen) und gelten nach vier richtigen Lösungen in Folge als gelernt.
 - **Training – Fallen**: 69 typische Eröffnungsfallen zu den 18 Strategien, jede mit Stockfish
   nachgerechnet. Entweder bestrafst du den Fehler des Gegners oder du erkennst den verlockenden
-  Zug, den du selbst nicht spielen darfst. Nicht gelöste Fallen kommen wieder. Gerät eine Partie in
+  Zug, den du selbst nicht spielen darfst. Über jeder Aufgabe steht, worum es geht (wer wem die
+  Falle stellt und was zu tun ist); danach fasst „Die Falle auf einen Blick“ Köder, Strafe,
+  Erkennungszeichen und einen Merksatz zusammen. Nicht gelöste Fallen kommen wieder. Gerät eine Partie in
   eine bekannte Falle, weist der Coach rechtzeitig darauf hin.
 - **Eigene Partien einlesen**: Eine Partie von Chess.com, Lichess oder aus einem anderen Programm
   als PGN einfügen, als Datei wählen oder ins Fenster ziehen. Die App erkennt die Eröffnung,
@@ -281,6 +283,7 @@ node tests/e2e-traps.js      # Fallen-Training und Fallenhinweise in der Partie
 node tests/e2e-import.js     # eigene Partie einlesen, analysieren, Fehler übernehmen
 node tests/e2e-endgames.js   # Endspiel-Lektionen
 node tests/e2e-chance.js     # Chance vor Plan, Wortwahl bei gefesseltem Verteidiger
+node tests/e2e-trapguide.js  # Fallen-Training: Rahmen „Worum es geht“, Überblick mit Erkennungszeichen und Merksatz
 node tests/e2e-stockfish.js  # das mitgelieferte Stockfish im Browser, Ausfall und Rückfall
 node tests/bench-stockfish-wasm.js # Urteilsqualität mit dem mitgelieferten Stockfish messen
 node tests/bench-stockfish.js  # Urteilsqualität gegen Stockfish messen (benötigt stockfish; dauert Minuten)

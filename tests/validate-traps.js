@@ -1,4 +1,5 @@
-// Prüft die Fallensammlung (web/js/traps.js) ohne Stockfish: Aufbau, Züge, Buchbezug und Texte in beiden Sprachen.
+// Prüft die Fallensammlung (web/js/traps.js) ohne Stockfish: Aufbau, Züge, Buchbezug und Texte in beiden Sprachen –
+// auch, ob das Erkennungsmerkmal (sign) zur Aufgabenstellung passt und jeder Merksatz (rule) nur einmal vorkommt.
 // Aufruf: node tests/validate-traps.js
 // Was hier nicht geprüft wird – ob die Züge wirklich gewinnen oder verlieren –, prüft tests/traps-stockfish.js.
 const fs = require('fs'), path = require('path');
@@ -8,10 +9,10 @@ for (const f of fs.readdirSync(dir).filter((n) => /^openings.*\.js$/.test(n))) r
 require(path.join(dir, 'traps.js'));
 const C = globalThis.SC.Chess, B = globalThis.SC.Book, O = globalThis.SC_OPENINGS || [], T = globalThis.SC_TRAPS;
 
-const LIMIT = { name: 60, ask: 220, hint: 160, explain: 420 };
+const LIMIT = { name: 60, ask: 220, hint: 160, sign: 170, rule: 140, explain: 420 };
 const KEYS = {
-  punish: ['id', 'openingId', 'side', 'type', 'name', 'line', 'solution', 'ask', 'hint', 'explain', 'level'],
-  avoid: ['id', 'openingId', 'side', 'type', 'name', 'line', 'tempting', 'refute', 'safe', 'ask', 'hint', 'explain', 'level']
+  punish: ['id', 'openingId', 'side', 'type', 'name', 'line', 'solution', 'ask', 'hint', 'sign', 'rule', 'explain', 'level'],
+  avoid: ['id', 'openingId', 'side', 'type', 'name', 'line', 'tempting', 'refute', 'safe', 'ask', 'hint', 'sign', 'rule', 'explain', 'level']
 };
 // Ab diesem Halbzug darf auch der Lernende das Buch verlassen (vorher nur der Gegner)
 const OWN_DEVIATION_FROM = 6;
@@ -62,7 +63,89 @@ const strip = (san) => san.replace(/[+#]/g, '');
 const isUci = (u) => typeof u === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u);
 const isPair = (p) => p && typeof p === 'object' && typeof p.de === 'string' && typeof p.en === 'string' && Object.keys(p).length === 2;
 
+// ---- sign („Woran du die Falle erkennst“): Was der Text über die Aufgabenstellung sagt, muss auf dem Brett stimmen ----
+// Erkannt werden feste Muster: „Springer (auf) d4“ / „knight on d4“ / „the e5 pawn“ (die Figur muss dort stehen; mit
+// „weiß/schwarz/dein/gegnerisch“ auch in der richtigen Farbe), „kein Springer auf f6“ / „no knight on f6“ (dort darf
+// keiner stehen), „ungedeckter Turm a1“ / „Turm a1 ist ungedeckt“ (keine eigene Figur deckt das Feld) und
+// „offene e-Linie“ / „e-Linie ist offen“ (kein Bauer auf der Linie). Alles andere – Fesselungen, Drohungen, was nach
+// einem Zug wäre – prüft das nicht. Löst eine Formulierung zu Unrecht aus, wird der Text umgestellt, nicht die Prüfung.
+const PIECE_OF = {
+  springer: 2, springers: 2, läufer: 3, läufers: 3, turm: 4, turms: 4, turmes: 4, türme: 4, türmen: 4,
+  dame: 5, damen: 5, könig: 6, königs: 6, bauer: 1, bauern: 1,
+  pawn: 1, pawns: 1, knight: 2, knights: 2, bishop: 3, bishops: 3, rook: 4, rooks: 4, queen: 5, queens: 5, king: 6, kings: 6
+};
+const PIECE_NAME = { de: ['', 'Bauer', 'Springer', 'Läufer', 'Turm', 'Dame', 'König'] };
+const SIDE_NAME = ['weiß', 'schwarz'];
+const WORDS = { de: '[A-Za-zÄÖÜäöüß]+', en: "[A-Za-z']+" };
+const NO_LETTER = { de: '(?<![A-Za-zÄÖÜäöüß])', en: "(?<![A-Za-z'])" };
+const PRED = {
+  de: '(?<pred>\\s+(?:ist|sind|steht|stehen|bleibt)(?:\\s+[a-zäöüß]+)?\\s+(?:ungedeckt|ungeschützt)(?![a-zäöüß]))?',
+  en: '(?<pred>\\s+(?:is|are|stands|stand)(?:\\s+[a-z]+)?\\s+(?:undefended|unprotected)(?![a-z]))?'
+};
+const pre = (l) => `${NO_LETTER[l]}(?<pre>(?:${WORDS[l]}\\s+){0,2})`;
+const RE_PIECE = {
+  de: [new RegExp(`${pre('de')}(?<piece>Springers?|Läufers?|Turm(?:e?s)?|Türmen?|Damen?|Königs?|Bauern?)\\s+(?:auf\\s+)?(?<sq>[a-h][1-8])(?![a-h0-9])${PRED.de}`, 'g')],
+  en: [new RegExp(`${pre('en')}(?<piece>pawn|knight|bishop|rook|queen|king)s?\\s+on\\s+(?<sq>[a-h][1-8])(?![a-h0-9])${PRED.en}`, 'gi'),
+    new RegExp(`${pre('en')}(?<![A-Za-z0-9])(?<sq>[a-h][1-8])\\s+(?<piece>pawn|knight|bishop|rook|queen|king)s?(?![A-Za-z])${PRED.en}`, 'gi')]
+};
+const RE_OPEN_FILE = {
+  de: /(?<![A-Za-zÄÖÜäöüß])offene[nrms]?\s+([a-h])-Linie|(?<![A-Za-z])([a-h])-Linie\s+(?:ist|steht|bleibt)\s+(?:[a-zäöüß]+\s+)?offen(?![a-zäöüß])/g,
+  en: /(?<![A-Za-z-])open\s+([a-h])-file|(?<![A-Za-z])([a-h])-file\s+(?:is|stands|stays)\s+(?:[a-z]+\s+)?open(?![a-z])/gi
+};
+const SIDE_WORD = {
+  de: (w) => (/^wei(ß|ss)e[rnms]?$/.test(w) ? 0 : /^schwarze[rnms]?$/.test(w) ? 1 : /^(dein(e[rnms]?)?|eigene[rnms]?)$/.test(w) ? 'own' : /^gegnerische[rnms]?$/.test(w) ? 'opp' : null),
+  en: (w) => (/^white('s)?$/.test(w) ? 0 : /^black('s)?$/.test(w) ? 1 : /^(your|own)$/.test(w) ? 'own' : /^(enemy|opponent's)$/.test(w) ? 'opp' : null)
+};
+const NEGATION = {
+  de: (ws) => ws.some((w) => /^kein(e[rnms]?)?$/.test(w)) || (ws.includes('ohne') && !ws.some((w) => /^(den|die|das|dem|der)$/.test(w))),
+  en: (ws) => ws.includes('no') || (ws.includes('without') && !ws.includes('the'))
+};
+const UNDEFENDED = { de: /^unge(deckte|schützte)[rnms]?$/, en: /^(undefended|unprotected)$/ };
+/** Feldnamen, die es nicht gibt („i4“, „e9“). */
+function badSquares(s) {
+  const out = [], re = /(?<![A-Za-z0-9ÄÖÜäöüß])([a-z])([0-9])(?![0-9A-Za-zÄÖÜäöüß])/g;
+  let m;
+  while ((m = re.exec(s))) if (!/^[a-h][1-8]$/.test(m[1] + m[2])) out.push(m[0]);
+  return out;
+}
+/** Prüft die erkannten Aussagen von sign gegen die Aufgabenstellung; mine = Farbe des Lernenden (0 Weiß, 1 Schwarz). */
+function signFacts(s, l, pos, mine) {
+  const out = [];
+  for (const re of RE_PIECE[l]) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(s))) {
+      const g = m.groups, words = g.pre.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const type = PIECE_OF[g.piece.toLowerCase()], sq = g.sq.toLowerCase(), on = pos.board[C.sqFromName(sq)];
+      let side = null;
+      for (const w of words) { const c = SIDE_WORD[l](w); if (c !== null) side = c === 'own' ? mine : c === 'opp' ? mine ^ 1 : c; }
+      const what = PIECE_NAME.de[type] + (side === null ? '' : ', ' + SIDE_NAME[side]);
+      const there = (on & 7) === type && (side === null || (on >> 3) === side);
+      const quote = `„${m[0].trim()}“`;
+      if (NEGATION[l](words)) {
+        if (there) out.push(`${quote}: auf ${sq} steht in der Aufgabe doch ein solcher Stein (${what})`);
+        continue;
+      }
+      if (!there) { out.push(`${quote}: auf ${sq} steht in der Aufgabe kein solcher Stein (${what})`); continue; }
+      if (g.pred || words.some((w) => UNDEFENDED[l].test(w))) {
+        const by = pos.attackers(C.sqFromName(sq), on >> 3).map(C.sqName);
+        if (by.length) out.push(`${quote}: ${sq} ist nicht ungedeckt (gedeckt von ${by.join(', ')})`);
+      }
+    }
+  }
+  const re = RE_OPEN_FILE[l];
+  re.lastIndex = 0;
+  let m;
+  while ((m = re.exec(s))) {
+    const f = (m[1] || m[2]).toLowerCase(), pawns = [];
+    for (let r = 1; r <= 8; r++) if ((pos.board[C.sqFromName(f + r)] & 7) === C.PAWN) pawns.push(f + r);
+    if (pawns.length) out.push(`„${m[0]}“: die ${f}-Linie ist in der Aufgabe nicht offen (Bauern auf ${pawns.join(', ')})`);
+  }
+  return out;
+}
+
 let failed = 0;
+const rules = { de: new Map(), en: new Map() };     // Merksatz → id der Falle, die ihn zuerst verwendet
 const ids = new Set(), perOpening = new Map(O.map((o) => [o.id, { punish: 0, avoid: 0 }]));
 const typeCount = { punish: 0, avoid: 0 };
 if (!Array.isArray(T) || !T.length) { console.log('FAIL SC_TRAPS fehlt oder ist leer'); process.exit(1); }
@@ -87,13 +170,24 @@ for (const t of T) {
     if (missing.length) { p.push('fehlende Felder: ' + missing.join(', ')); break check; }
 
     // Texte: beide Sprachen, Länge, dieselben Züge und Felder
-    for (const k of ['name', 'ask', 'hint', 'explain']) {
+    for (const k of ['name', 'ask', 'hint', 'sign', 'rule', 'explain']) {
       if (!isPair(t[k])) { p.push(`${k}: erwartet { de, en }`); continue; }
       for (const l of ['de', 'en']) {
         const s = t[k][l];
         if (!s.trim()) p.push(`${k}.${l} ist leer`);
         if (s.length > LIMIT[k]) p.push(`${k}.${l} ist zu lang (${s.length} > ${LIMIT[k]})`);
         if (/\s{2,}|^\s|\s$/.test(s)) p.push(`${k}.${l}: überflüssige Leerzeichen`);
+        if (k !== 'sign' && k !== 'rule') continue;
+        // Erkennungsmerkmal und Merksatz: je genau ein Satz, echte Felder; der Merksatz ohne Züge und nur einmal vergeben
+        if (/[\r\n]/.test(s)) p.push(`${k}.${l}: kein Zeilenumbruch erlaubt`);
+        if (!/[.!]$/.test(s)) p.push(`${k}.${l} muss mit Punkt oder Ausrufezeichen enden`);
+        if (/[.!?]\s/.test(s)) p.push(`${k}.${l}: nur ein Satz erlaubt`);
+        for (const b of badSquares(s)) p.push(`${k}.${l}: „${b}“ ist kein Feld`);
+        if (k !== 'rule') continue;
+        if ((l === 'de' ? tokensDe(s) : tokensEn(s)).moves.size || /(?<![A-Za-z\d])\d+\s*(?:\.|…)/.test(s)) p.push(`rule.${l}: ein Merksatz nennt keine Züge und keine Zugnummern`);
+        const same = rules[l].get(s.trim().toLowerCase());
+        if (same) p.push(`rule.${l} ist wortgleich mit dem Merksatz von ${same}`);
+        else rules[l].set(s.trim().toLowerCase(), id);
       }
       const de = t[k].de, en = t[k].en, a = tokensDe(de), b = tokensEn(en);
       const mm = diff(a.moves, b.moves), em = diff(b.moves, a.moves), ms = diff(a.squares, b.squares), es = diff(b.squares, a.squares);
@@ -145,6 +239,7 @@ for (const t of T) {
     info = `${String(t.line.length).padStart(2)} Halbzüge, ${String(bookPlies).padStart(2)} im Buch`;
     const fen = pos.fen();
     const sans = { first: '', tempting: '', safe: [] };
+    if (isPair(t.sign)) for (const l of ['de', 'en']) for (const x of signFacts(t.sign[l], l, pos, mine)) p.push(`sign.${l}: ${x}`);
 
     if (t.type === 'punish') {
       if (!Array.isArray(t.solution) || !t.solution.length || t.solution.length > 7 || !t.solution.every(isUci)) { p.push('solution: erwartet 1–7 UCI-Züge'); break check; }
@@ -187,7 +282,7 @@ for (const t of T) {
     }
 
     // Züge, die die Texte nennen, müssen in der Aufgabe vorkommen oder dort möglich sein; „+“ und „#“ müssen stimmen
-    for (const k of ['ask', 'hint', 'explain']) {
+    for (const k of ['ask', 'hint', 'sign', 'rule', 'explain']) {
       if (!isPair(t[k])) continue;
       const tok = tokensDe(t[k].de);
       for (const mv of tok.moves) if (mv !== 'O-O' && mv !== 'O-O-O' && !known.has(mv)) p.push(`${k}: der Zug ${mv} kommt in der Aufgabe nicht vor`);

@@ -1262,6 +1262,8 @@
         if (tr.reveal && want) arrows.push(Object.assign(uciSquares(want), { kind: 'plan' }));
         else if (tr.state === 'fell') arrows.push(Object.assign(uciSquares(tr.item.tempting), { kind: 'danger' }));
         else if (tr.state === 'wrong' && tr.tryUci) arrows.push(Object.assign(uciSquares(tr.tryUci), { kind: 'own' }));
+        // mit Tipp: Das Feld, auf dem der Köder liegt, bekommt einen roten Ring (der Tipp spricht ohnehin davon)
+        if (tr.hinted && !tr.reveal && tr.item.type === 'avoid' && tr.state !== 'fell') marks.push({ sq: uciSquares(tr.item.tempting).to, kind: 'danger' });
       } else if (tr.state === 'checking' && tr.tryUci) arrows.push(Object.assign(uciSquares(tr.tryUci), { kind: 'own' }));
     } else if (v.live && G.drill) {
       const d = G.drill, main = G.status === 'user' ? G.book.lookup(G.pos)[0] : null;
@@ -2805,6 +2807,49 @@
   // ----- Anzeige -----
 
   /** Karte der Fallen-Aufgabe im Coach-Reiter. */
+  /**
+   * „Worum es geht“: der Rahmen über der Aufgabe. Er sagt, wer hier wem eine Falle stellt und was zu tun ist –
+   * ohne den Zug zu verraten. (Rückmeldung eines Lernenden: Sonst bleibt unklar, was die Falle überhaupt ist.)
+   */
+  function trapBrief(it) {
+    const opp = sideWord(G.userSide ^ 1);
+    let what, task;
+    if (it.type === 'punish') {
+      const own = (it.solution.length + 1) / 2;
+      what = [h('b', { text: t(`${opp} ist in eine Falle gegangen. `, `${opp} has walked into a trap. `) }),
+        t(`Der letzte Zug ${lineAfter(it.line.slice(0, -1), it.line.slice(-1))} war ein Fehler.`, `The last move ${lineAfter(it.line.slice(0, -1), it.line.slice(-1))} was a mistake.`)];
+      task = own === 1 ? t('Finde den Zug, der den Fehler bestraft.', 'Find the move that punishes the mistake.')
+        : t(`Finde die Zugfolge, die den Fehler bestraft – ${own} Züge von dir, einer nach dem anderen.`, `Find the sequence that punishes the mistake – ${own} moves of yours, one at a time.`);
+    } else {
+      what = [h('b', { text: t(`${opp} stellt dir eine Falle. `, `${opp} is setting a trap for you. `) }),
+        t('In dieser Stellung sieht ein Zug verlockend aus, verliert aber.', 'In this position one move looks tempting but loses.')];
+      task = t('Finde einen guten Zug – und lass den Köder liegen.', 'Find a good move – and leave the bait alone.');
+    }
+    return h('div', { class: 'trap-brief', id: 'trapBrief', 'data-type': it.type },
+      h('div', { class: 'kicker', text: t('Worum es geht', 'What this is about') }),
+      h('p', { id: 'trapWhat' }, ...what),
+      h('p', { id: 'trapTask' }, h('b', { text: t('Deine Aufgabe: ', 'Your task: ') }), task));
+  }
+
+  /**
+   * „Die Falle auf einen Blick“: nach der Aufgabe das Muster in festen Zeilen – Köder bzw. Fehler, Strafe,
+   * Erkennungszeichen und Merksatz. `rows` wählt die Zeilen, die an dieser Stelle nicht schon darüber stehen.
+   */
+  function trapGist(it, rows) {
+    const dl = h('dl', { class: 'trap-gist', id: 'trapGist' });
+    const row = (key, label, text) => { if (rows.includes(key) && text) dl.appendChild(h('div', { class: 'gist-row', 'data-row': key }, h('dt', { text: label }), h('dd', { text }))); };
+    if (it.type === 'avoid') {
+      row('bait', t('Der Köder', 'The bait'), lineAfter(it.line, [it.tempting]) + t(' – sieht gut aus, verliert aber.', ' – looks good but loses.'));
+      row('punish', t('Die Strafe', 'The punishment'), lineAfter(it.line.concat([it.tempting]), it.refute) + '.');
+    } else {
+      row('mistake', t('Der Fehler', 'The mistake'), lineAfter(it.line.slice(0, -1), it.line.slice(-1)) + '.');
+    }
+    row('sign', t('Woran du die Falle erkennst', 'How to recognise the trap'), it.sign ? loc(it.sign) : '');
+    row('rule', t('Merke', 'Remember'), it.rule ? loc(it.rule) : '');
+    if (!dl.children.length) return null;
+    return h('div', { class: 'trap-gist-box' }, h('div', { class: 'kicker', text: t('Die Falle auf einen Blick', 'The trap at a glance') }), dl);
+  }
+
   function trapCard() {
     const tr = G.trap, it = tr.item, n = T.queue.length, last = T.idx + 1 >= n;
     const op = it.openingId, opp = sideWord(G.userSide ^ 1);
@@ -2867,6 +2912,7 @@
         add(h('p', { class: 'verdict', text: t(`Richtig: ${G.sans[G.sans.length - 2]}.`, `Correct: ${G.sans[G.sans.length - 2]}.`) }));
         add(h('p', { class: 'ask', text: t(`${opp} hat ${G.sans[G.sans.length - 1]} geantwortet. Wie geht es weiter?`, `${opp} has replied ${G.sans[G.sans.length - 1]}. How do you continue?`) }));
       } else {
+        add(trapBrief(it));
         add(h('p', { class: 'ask', id: 'trapAsk', text: loc(it.ask) }));
         add(h('p', { text: tr.retry ? t(`Zweiter Anlauf: Du spielst ${sideWord(G.userSide)}. Zieh auf dem Brett.`, `Second attempt: You are ${sideWord(G.userSide)}. Make your move on the board.`)
           : t(`Du spielst ${sideWord(G.userSide)} und bist am Zug. Zieh auf dem Brett.`, `You are ${sideWord(G.userSide)}, and it is your move. Make it on the board.`) }));
@@ -2910,6 +2956,7 @@
       add(h('p', { class: 'verdict', text: t(`${temptSan} ist genau der Zug, auf den die Falle wartet.`, `${temptSan} is exactly the move the trap is waiting for.`) }));
       add(h('p', { id: 'trapRefute' }, t('Das Brett zeigt die Widerlegung: ', 'The board shows the refutation: '), h('b', { text: lineAfter(it.line, [it.tempting].concat(it.refute)) }), '.'));
       add(h('p', { id: 'trapExplain', text: loc(it.explain) }));
+      { const gist = trapGist(it, ['sign', 'rule']); if (gist) add(gist); }
       add(h('p', { class: 'ask', text: t('Danach geht es zurück zur Aufgabe: Welchen Zug spielst du stattdessen?', 'After that it goes back to the task: Which move do you play instead?') }));
       if (tr.hinted) add(hintText());
       acts.appendChild(btn('trap-retry', 'btn-primary', t('Noch einmal versuchen', 'Try again'), () => { retryTrap(); focusPanel('Coach'); }));
@@ -2933,6 +2980,7 @@
         add(h('p', { class: 'verdict', text: t(`Richtig – ${G.sans[tr.base]}.`, `Correct – ${G.sans[tr.base]}.`) }));
       }
       add(h('p', { id: 'trapExplain', text: loc(it.explain) }));
+      { const gist = trapGist(it, ['bait', 'punish', 'mistake', 'sign', 'rule']); if (gist) add(gist); }
       if (others.length && !(solved && tr.alt)) add(h('p', { class: 'help', text: t(`Ebenfalls gut: ${others.join(', ')}.`, `Also good: ${others.join(', ')}.`) }));
       const when = tr.outcome === 'learned' ? t('Viermal in Folge auf Anhieb gelöst – diese Falle gilt als gelernt.', 'Solved on the first try four times in a row – this trap counts as learned.')
         : tr.first ? t('Auf Anhieb gelöst. Die Falle kommt in ein paar Tagen zur Wiederholung.', 'Solved on the first try. The trap will come back for review in a few days.')
@@ -3034,6 +3082,8 @@
       h('div', null, h('p', { text }),
         clash ? h('p', { 'data-note': 'trap-clash', text: t(`Meine kurze Berechnung übersieht das hier. Die bekannte Widerlegung: ${lineAfter(item.line, [item.tempting].concat(item.refute))}.`,
           `My short calculation misses this here. The known refutation: ${lineAfter(item.line, [item.tempting].concat(item.refute))}.`) }) : null,
+        // wer in der Partie hineingetappt ist, bekommt den Merksatz der Falle gleich mit
+        x.kind === 'fell' && item.rule ? h('p', { 'data-note': 'trap-rule' }, h('b', { text: t('Merke: ', 'Remember: ') }), loc(item.rule)) : null,
         x.kind === 'fell' ? h('button', { type: 'button', class: 'linkbtn', 'data-act': 'trap-practice', text: t('Diese Falle jetzt üben', 'Practice this trap now'), onclick: () => startTraps({ ids: [x.id] }) }) : null));
   }
 
@@ -5301,7 +5351,7 @@
           },
         })),
       h('div', { class: 'h3', text: t('Über Schachcoach', 'About Schachcoach') }),
-      h('p', { class: 'help', text: t('Version 1.3.3. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3.3. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
+      h('p', { class: 'help', text: t('Version 1.3.4. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3.4. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
       h('p', { class: 'help', id: 'aboutStockfish', text: t('Analyse: Stockfish 19 Lite, ein eigenständiges, freies Schachprogramm (GNU General Public License 3). Es liegt unverändert bei; Lizenztext und Fundstelle des Quelltexts stehen im Ordner „stockfish“ der App und in der Datei README.', 'Analysis: Stockfish 19 Lite, an independent, free chess program (GNU General Public License 3). It is included unmodified; the license text and the location of its source code are in the app’s “stockfish” folder and in the README file.') }),
     ];
     dialogShell(d, 'settingsTitle', t('Einstellungen', 'Settings'), body, [
