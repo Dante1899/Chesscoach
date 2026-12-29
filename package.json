@@ -6,7 +6,7 @@
   "scripts": {
     "start": "python3 -m http.server 8765 --directory web",
     "test": "node tests/perft.js && node tests/engine-test.js && node tests/validate-book.js && node tests/book-audit.js && node tests/validate-traps.js && node tests/coach-test.js && node tests/coach-test-en.js && node tests/profile-test.js && node tests/i18n-test.js && node tests/advisor-test.js && node tests/path-test.js && node tests/predict-test.js && node tests/pgn-test.js && node tests/endgame-test.js && node tests/sf-client-test.js",
-    "test:e2e": "node tests/e2e.js && node tests/e2e-flows.js && node tests/e2e-training.js && node tests/e2e-recognize.js && node tests/e2e-english.js && node tests/e2e-onboarding.js && node tests/e2e-path.js && node tests/e2e-predict.js && node tests/e2e-traps.js && node tests/e2e-import.js && node tests/e2e-stockfish.js",
+    "test:e2e": "node tests/e2e.js && node tests/e2e-flows.js && node tests/e2e-training.js && node tests/e2e-recognize.js && node tests/e2e-english.js && node tests/e2e-onboarding.js && node tests/e2e-path.js && node tests/e2e-predict.js && node tests/e2e-traps.js && node tests/e2e-import.js && node tests/e2e-endgames.js && node tests/e2e-stockfish.js",
     "i18n": "node tools/build-i18n.js"
   }
 }

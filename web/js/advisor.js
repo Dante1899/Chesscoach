@@ -160,6 +160,9 @@
     },
   };
   const pick = (table, key, fallbackKey) => table[key] || table[fallbackKey];
+  /** Zusatzhinweis für alle, die nur die Regeln kennen: Die Endspiel-Grundlagen sind unabhängig von der Eröffnung. */
+  const ENDGAME_TIP = L('Tipp: Im Reiter „Training“ findest du die Endspiel-Grundlagen – kurze Aufgaben zum Mattsetzen mit Dame und Turm. Ein guter Start neben deinen ersten Partien.',
+    'Tip: In the “Training” tab you will find the endgame basics – short exercises on checkmating with queen and rook. A good start alongside your first games.');
 
   const isGambit = (o) => Array.isArray(o.tags) && o.tags.includes('Gambit');
   const opLevel = (o) => (Number.isInteger(o.level) ? o.level : 3);
@@ -185,6 +188,7 @@
    * Empfehlung aus den Antworten. `openings`: die Eröffnungsdaten (SC_OPENINGS: id, side, level, tags).
    * Liefert { side, openingId, level, coach, loyalty, predict, reasons: [{ key, de, en }] } – je Entscheidung eine Begründung
    * (key nennt das Feld, zu dem sie gehört). Weitere Felder können später hinzukommen. Ungültige Antworten: null.
+   * `tip`: ein zusätzlicher Hinweis { de, en } oder null (für Einsteiger: die Endspiel-Grundlagen im Training).
    */
   function recommend(answers, openings) {
     const a = sanitize(answers);
@@ -199,6 +203,7 @@
     const reason = (key, text) => ({ key, de: text.de, en: text.en });
     return {
       side, openingId: op.id, level: exp.level, coach, loyalty, predict,
+      tip: a.experience === 'rules' ? { de: ENDGAME_TIP.de, en: ENDGAME_TIP.en } : null,
       reasons: [
         reason('side', WHY.side[a.side === 'any' ? (newcomer ? 'anyNew' : 'any') : a.side]),
         reason('opening', WHY.opening[op.why]),

@@ -148,7 +148,7 @@
   let G = null;
   /** Lernstand: Partiearchiv, Fehlersammlung, Übungsergebnisse (siehe profile.js). */
   let P = SC.Profile.empty();
-  /** Laufendes Training ({ kind: 'puzzle' | 'drill' | 'study' | 'trap' | 'import', stash: unterbrochene Partie, … }) oder null. */
+  /** Laufendes Training ({ kind: 'puzzle' | 'drill' | 'study' | 'trap' | 'import' | 'endgame', stash: unterbrochene Partie, … }) oder null. */
   let T = null;
   const newId = () => 'g' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
   let board = null;
@@ -188,7 +188,9 @@
         try {
           const args = Object.assign({}, job.args, { maxMs: 600 });
           if (args.timeMs) args.timeMs = Math.min(args.timeMs, 500);
-          job.resolve(SC.Engine.run(job.cmd, args));
+          // Befehle „eg.…“ gehören den Endspiel-Lektionen (wie in worker.js), alles andere dem Schachcomputer
+          const eg = typeof job.cmd === 'string' && job.cmd.indexOf('eg.') === 0;
+          job.resolve(eg ? SC.Endgames.run(job.cmd, args) : SC.Engine.run(job.cmd, args));
         } catch (err) { job.reject(err); }
       }, 40);
     }
@@ -207,6 +209,10 @@
       this.pending.clear(); this.inlineJobs = [];
       for (const j of jobs) { j.cancelled = true; j.reject(new Error('abgebrochen')); }
       if (this.worker) { try { this.worker.terminate(); } catch (err) { /* egal */ } this.worker = null; this.spawn(); }
+    }
+    /** Wartet gerade höchstens Arbeit dieses Auftraggebers (oder gar keine)? */
+    onlyOwner(owner) {
+      return Array.from(this.pending.values()).concat(this.inlineJobs || []).every((j) => j.cancelled || j.owner === owner);
     }
     /**
      * Bricht nur die Aufträge eines Auftraggebers ab. Wartet sonst nichts, wird der Rechenkern angehalten und neu
@@ -546,7 +552,8 @@
       if (!promo) { renderBoard(false); return; }
       m = legal.find((x) => C.mPromo(x) === promo) || m;
     }
-    if (G.puzzle) puzzleMove(m);
+    if (G.endgame) egMove(m);
+    else if (G.puzzle) puzzleMove(m);
     else if (G.trap) trapMove(m);
     else if (G.drill) drillMove(m);
     else if (S.coach === 'propose') propose(m);
@@ -688,7 +695,7 @@
   /** Stand der Fragen in dieser Partie (Übungsstellungen und ältere Spielstände bekommen ihn bei Bedarf). */
   function pqOf(g) { return g.pq || (g.pq = Predict.emptyGame()); }
   /** In Übungen, im Fehlertraining und beim Ansehen einer Eröffnung wird nicht gefragt. */
-  const quizAllowed = () => S.predict !== 'off' && !!G && !T && !G.drill && !G.puzzle && !G.study && !G.trap && !G.imported;
+  const quizAllowed = () => S.predict !== 'off' && !!G && !T && !G.drill && !G.puzzle && !G.study && !G.trap && !G.imported && !G.endgame;
   /** Die offene Frage „Was antwortet der Gegner?“ (der Zug des Computers wird so lange zurückgehalten) oder null. */
   const replyQuiz = () => (G && G.quiz && G.quiz.kind === 'reply' && G.quiz.state === 'ask' ? G.quiz : null);
   /** Die Frage „Welcher Plan passt jetzt?“: state 'wait' (die Analyse läuft noch) oder 'ask' – oder null. */
@@ -1007,7 +1014,7 @@
    */
   function recordGame(game) {
     // eingelesene Partien (game.imported) gehören nicht ins Archiv: Lernpfad, Statistik und Vorschläge zählen nur gespielte
-    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle || game.study || game.trap || game.imported) return [];
+    if (!game || game.status !== 'over' || !game.result || game.drill || game.puzzle || game.study || game.trap || game.imported || game.endgame) return [];
     const sum = Coach.summary(Object.keys(game.fb).map((k) => ({ feedback: game.fb[k] })), game.userSide);
     if (sum.moves < 4) return [];
     let book = 0;
@@ -1043,6 +1050,8 @@
   }
 
   function undo() {
+    // Endspiel-Aufgabe: eigener Zug samt Antwort zurück (siehe egUndo)
+    if (G && G.endgame) { egUndo(); return; }
     if (!G || T || !G.moves.length) return;
     const lastByUser = ((G.moves.length - 1) % 2 === 0) === (G.userSide === C.WHITE);
     const n = lastByUser ? 1 : 2;
@@ -1144,8 +1153,8 @@
   function renderTop() {
     $('chipSide').textContent = G.puzzle ? t('Fehlertraining', 'Mistake training') : G.drill ? t('Eröffnung üben', 'Opening practice')
       : G.trap ? t('Fallen-Training', 'Trap training') : G.study ? t('Lernpfad', 'Learning path') : G.imported ? t('Eingelesene Partie', 'Imported game')
-        : t('Du spielst ', 'You play ') + sideWord(G.userSide);
-    $('chipName').textContent = G.opening.name;
+        : G.endgame ? egName() : t('Du spielst ', 'You play ') + sideWord(G.userSide);
+    $('chipName').textContent = G.endgame ? egTitle(G.endgame.lesson) : G.opening.name;
   }
 
   function uciSquares(uci) { return { from: C.sqFromName(uci.slice(0, 2)), to: C.sqFromName(uci.slice(2, 4)) }; }
@@ -1162,7 +1171,8 @@
   function renderOverlay() {
     const v = shown();
     const arrows = [], marks = [];
-    if (G.preview) {
+    if (G.endgame) egOverlay(v, arrows, marks);
+    else if (G.preview) {
       const next = G.preview.ucis[G.preview.idx];
       if (next) arrows.push(Object.assign(uciSquares(next), { kind: 'plan' }));
     } else if (v.live && G.puzzle) {
@@ -1235,7 +1245,11 @@
       el.textContent = '';
       const isUser = side === G.userSide;
       el.appendChild(h('span', { class: 'player-dot ' + (side === C.WHITE ? 'w' : 'b') }));
-      if (G.imported) {
+      if (G.endgame) {
+        // Endspiel-Aufgabe: Der Gegner hat keine Spielstärke, er verteidigt sich nach exaktem Endspielwissen
+        el.appendChild(h('span', { class: 'player-name', text: isUser ? t('Du', 'You') : 'Computer' }));
+        el.appendChild(h('span', { class: 'player-sub', text: sideWord(side) }));
+      } else if (G.imported) {
         // eingelesene Partie: Namen aus den Kopfzeilen (fremder Text – gekürzt und nur als Text)
         const name = importPlayer(G.headers, side, 22);
         el.appendChild(h('span', { class: 'player-name', text: isUser ? t('Du', 'You') : name || t('Gegner', 'Opponent') }));
@@ -1251,6 +1265,8 @@
         }
         if (isUser && G.status === 'user') el.appendChild(h('span', { class: 'player-turn', text: t('am Zug', 'to move') }));
       }
+      // Endspiel-Aufgaben beginnen mit wenigen Figuren: Dort wäre „geschlagen“ irreführend
+      if (G.endgame) continue;
       const caps = h('span', { class: 'player-caps' });
       for (const code of capturedBy(v.pos, side)) {
         caps.appendChild(h('img', { src: 'img/pieces/' + SC.pieceImage(code) + '.svg', alt: '', draggable: 'false' }));
@@ -1290,7 +1306,7 @@
   function renderControls() {
     const over = G.status === 'over';
     const canUndo = G.moves.length > (G.userSide === C.WHITE ? 0 : 1);
-    $('btnUndo').disabled = !canUndo || !!T;
+    $('btnUndo').disabled = G.endgame ? !egCanUndo() : (!canUndo || !!T);
     const rq = replyQuiz();
     // während der Frage „Was antwortet der Gegner?“ streicht der Tipp einmal eine falsche Antwort
     $('btnHint').disabled = (rq ? rq.cut >= 0 : G.status !== 'user') || G.view !== null || !!G.preview;
@@ -1350,7 +1366,7 @@
       }
     } else if (G.view !== null) {
       strip.hidden = false;
-      const label = G.view === 0 ? t('Ausgangsstellung', 'Starting position') : t('Rückblick: ', 'Review: ') + Coach.moveLabel(G.view - 1, G.sans[G.view - 1]);
+      const label = G.view === 0 ? t('Ausgangsstellung', 'Starting position') : t('Rückblick: ', 'Review: ') + (G.endgame ? egMoveLabel(G, G.view - 1) : Coach.moveLabel(G.view - 1, G.sans[G.view - 1]));
       strip.appendChild(h('div', { class: 'strip-head' },
         h('span', { class: 'strip-title', text: label }),
         h('button', { type: 'button', class: 'btn btn-small btn-primary', 'data-act': 'view-end', text: G.imported ? t('Zur Übersicht', 'Go to overview') : t('Zur aktuellen Stellung', 'Go to current position'), onclick: () => setView(null) })));
@@ -1683,6 +1699,9 @@
     if (metTraps) card.appendChild(metTraps);
     const advice = adviceBlock();
     if (advice) card.appendChild(advice);
+    // passt eine Lektion der Endspiel-Grundlagen zu dem, was am Ende auf dem Brett war?
+    const egAdvice = egAdviceBlock();
+    if (egAdvice) card.appendChild(egAdvice);
     // Lernpfad: hat diese Partie eine Stufe geschafft, steht hier die Bestätigung, sonst der Stand
     const hint = T ? null : pathHint(G.opening.id, 'over', pathNote && pathNote.game === G.id && pathNote.op === G.opening.id ? pathNote.ids : null);
     if (hint) card.appendChild(hint);
@@ -1758,6 +1777,21 @@
       refocus(panel, focused);
       const lineBtn = lineAt >= 0 ? panel.querySelectorAll('#trapLine .mv')[lineAt] : null;
       if (lineBtn) lineBtn.focus({ preventScroll: true });
+      if (hadFocus && !panel.contains(document.activeElement)) focusPanel('Coach');
+      return;
+    }
+    if (G.endgame) {
+      // die Karte bleibt auch beim Blättern durch die Zugfolge stehen; nach einem Schritt kommt der veränderte Teil in Sicht
+      const E = G.endgame, card = egCard(), part = card.querySelector('#egState');
+      panel.appendChild(card);
+      const key = [E.stage, E.step, E.loading, E.error, len, E.busy, E.hint ? E.hint.level : 0, E.st ? E.st.state : ''].join('|');
+      const scene = [E.stage === 'done' ? 'play' : E.stage, E.step].join('|');
+      if (key !== E.drawn && !panel.hidden) {
+        const first = scene !== E.scene || !part;
+        E.drawn = key; E.scene = scene;
+        jumpScroll(panel, first ? 0 : Math.max(0, part.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop - 10));
+      } else jumpScroll(panel, Math.min(keepScroll, panel.scrollHeight));
+      refocus(panel, focused);
       if (hadFocus && !panel.contains(document.activeElement)) focusPanel('Coach');
       return;
     }
@@ -1870,6 +1904,7 @@
 
   function hint() {
     if (G && replyQuiz()) { hintReplyQuiz(); return; }
+    if (G && G.endgame) { egHint(); return; }
     if (!G || G.status !== 'user') return;
     if (G.puzzle) { G.puzzle.hinted = true; G.view = null; G.preview = null; selectTab('Coach'); render(); return; }
     if (G.trap) { hintTrap(); return; }
@@ -1896,6 +1931,7 @@
   function renderPlan() {
     const panel = $('panelPlan');
     panel.textContent = '';
+    if (G.endgame) { egPlan(panel); return; }
     const o = G.opening;
     panel.appendChild(h('h2', { class: 'h2', text: o.name }));
     panel.appendChild(h('div', { class: 'taglist' },
@@ -1947,6 +1983,7 @@
   function renderGame() {
     const panel = $('panelGame');
     panel.textContent = '';
+    if (G.endgame) { egMoves(panel); return; }
     const sum = gameSummary();
     panel.appendChild(h('div', { class: 'kicker', id: 'gameKicker', text: G.imported
       ? t('Eingelesene Partie · ', 'Imported game · ') + importPairing(G.headers, 22) + (G.book ? ' · ' + G.opening.name : '')
@@ -2041,8 +2078,11 @@
   /** Unterbricht die laufende Partie; sie bleibt gespeichert und geht nach dem Training weiter. */
   function enterTraining(kind, data) {
     stopDemo();
+    // Wechsel aus einer Endspiel-Lektion in ein anderes Training: Antworten, die noch unterwegs sind, gelten nicht mehr
+    if (T && T.kind === 'endgame' && kind !== 'endgame') { egSeq++; oppEngine.cancelOwner(EG_OWNER); }
     if (!T) {
-      oppEngine.cancel();
+      // Endspiel-Lektion: Ein ruhender Rechenkern bleibt bestehen – in ihm liegen die schon erzeugten Endspieltabellen
+      if (!(kind === 'endgame' && oppEngine.onlyOwner(EG_OWNER))) oppEngine.cancel();
       G.gen++;
       // eine offene Frage des Vorausdenkens wartet nicht im Hintergrund: Nach der Übung wird sie neu gestellt
       if (G.quiz) G.quiz = null;
@@ -2056,6 +2096,8 @@
   function leaveTraining() {
     if (!T) return;
     stopDemo();
+    // Endspiel-Lektion: Antworten, die noch unterwegs sind, gelten nicht mehr; der Rechenkern wird für die Partie frei
+    if (T.kind === 'endgame') { egSeq++; oppEngine.cancelOwner(EG_OWNER); }
     const stash = T.stash, flipped = T.stashFlipped;
     stash.gen = G.gen + 1;
     T = null; G = stash; G.view = null; G.preview = null;
@@ -3743,6 +3785,742 @@
         })));
   }
 
+  // ---------- Endspiel-Grundlagen ----------
+  // Lektionen, Aufgaben und Urteile stehen in endgames.js (SC.Endgames, exaktes Wissen aus tablebase.js); hier stehen
+  // Ablauf und Anzeige. Eine Lektion ist ein Training wie die anderen (T.kind === 'endgame'): Die laufende Partie wird
+  // unterbrochen und bleibt gesichert. Eine Aufgabe beginnt aber nicht in der Grundstellung, und in manchen zieht
+  // Schwarz zuerst. Deshalb hat sie ein eigenes kleines Spielobjekt (egGame: `start` ist die Stellung der Aufgabe) mit
+  // eigenem Zustand in G.endgame. Brett, Blättern und Zugliste arbeiten damit; Buch, Analyse und Urteile des Coachs
+  // bleiben außen vor. Gerechnet wird im Rechenkern des Gegners (oppEngine, Befehle „eg.…“) – nie im Rechenkern des
+  // Coachs. Gemerkt werden nur Kennungen, Züge (UCI) und Textpaare { de, en }; Text entsteht erst beim Anzeigen.
+  // Nach dem Neuladen steht wieder die unterbrochene Partie da; der Fortschritt (P.endgames) bleibt.
+  //
+  // G.endgame = { lesson, stage: 'intro' | 'play' | 'done', step, ex: Aufgabe aus eg.start, st: Stand (state 'running' |
+  //   'solved' | 'failed', reason, text, movesUsed, movesLeft, budget), verdicts: { Halbzug: Urteil }, busy: Antwort des
+  //   Rechenkerns steht aus, hint: { at, level, texts, from, move, squares } | null, hints, undos, score, loading: Stufe,
+  //   die gerade vorbereitet wird | null, error }
+
+  const EG = SC.Endgames || null;
+  const EG_OWNER = 'endgame';
+  const EG_LESSONS = EG ? EG.lessons() : [];
+  const egLesson = (id) => EG_LESSONS.find((l) => l.id === id) || null;
+  const egSay = (pair) => (EG ? EG.say(pair) : '');
+  const egName = () => t('Endspiel-Grundlagen', 'Endgame basics');
+  const egTitle = (id) => { const l = egLesson(id); return l ? egSay(l.title) : ''; };
+  const egOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  /** Lernstand einer Lektion: { done: gelöste Aufgaben der Reihe nach, best: beste Wertung, t }. */
+  const egProgress = (id) => (P.endgames && egOwn(P.endgames, id) && P.endgames[id]) || { done: 0, best: 0, t: 0 };
+  /** Zählt mit jedem Auftrag und jedem Wechsel hoch: Antworten des Rechenkerns, die zu einem älteren Stand gehören, verfallen. */
+  let egSeq = 0;
+  /** Zuletzt gestellte Ausgangsstellung je Lektion und Stufe (manche Stufen haben nur wenige): nicht zweimal hintereinander. */
+  const egLastFen = {};
+  /** Auftrag an die Endspiel-Logik – im Rechenkern des Gegners, mit eigenem Auftraggeber. */
+  const egRequest = (cmd, args) => oppEngine.request(cmd, args, EG_OWNER);
+  const egWords = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const egMovesWord = (n) => t(egWords(n, 'Zug', 'Züge'), egWords(n, 'move', 'moves'));
+  const egListText = (list) => (list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + t(' und ', ' and ') + list[list.length - 1]);
+  const SQ_NAME = /^[a-h][1-8]$/;
+
+  /**
+   * Beispielstellung je Lektion für die Einführung: Sie zeigt die Methode, bevor die erste Aufgabe kommt.
+   * `arrow`: ein Zug als Pfeil, `ring`: Felder mit Ring, `zone`: getönte Felder ('square' = Bauernquadrat, 'keys' =
+   * Schlüsselfelder, aus endgames.js berechnet), `flip`: Brett aus Sicht von Schwarz. `text` beschreibt das Gezeigte.
+   */
+  const EG_DEMO = {
+    ladder: {
+      fen: '8/8/8/3k4/R7/1R6/8/4K3 w - - 0 1', arrow: 'b3b5',
+      text: () => t('Auf dem Brett: Der Turm auf a4 sperrt die vierte Reihe. Der Turm auf b3 gibt als Nächstes auf b5 Schach (Pfeil) – der König muss eine Reihe zurück.',
+        'On the board: The rook on a4 cuts off the fourth rank. The rook on b3 gives check on b5 next (arrow) – the king has to go back one rank.'),
+    },
+    queen: {
+      fen: '8/8/3k4/8/4Q3/8/8/4K3 w - - 0 1', ring: ['e4'],
+      text: () => t('Auf dem Brett: Die Dame auf e4 (Ring) steht einen Springersprung vom König auf d6 entfernt. Der König kann die Dame nicht angreifen und kommt nicht an ihr vorbei.',
+        'On the board: The queen on e4 (ring) is a knight’s move away from the king on d6. The king cannot attack the queen and cannot get past it.'),
+    },
+    rook: {
+      fen: '8/8/3k4/8/3K4/8/7R/8 w - - 0 1', arrow: 'h2h6',
+      text: () => t('Auf dem Brett: Die Könige stehen sich auf d4 und d6 gegenüber. Jetzt treibt das Turmschach auf h6 (Pfeil) den schwarzen König eine Reihe zurück.',
+        'On the board: The kings face each other on d4 and d6. Now the rook check on h6 (arrow) drives the black king back one rank.'),
+    },
+    square: {
+      fen: '8/8/8/8/P4k2/8/8/7K b - - 0 1', zone: 'square',
+      text: (sq) => t(`Auf dem Brett: das Quadrat des Bauern auf a4 – die getönten Felder von ${egCorners(sq).join(' bis ')}. Der schwarze König auf f4 steht draußen, ist aber am Zug: Er tritt hinein und holt den Bauern ein.`,
+        `On the board: the square of the pawn on a4 – the shaded squares from ${egCorners(sq).join(' to ')}. The black king on f4 is outside, but it is Black’s move: the king steps inside and catches the pawn.`),
+    },
+    pawn: {
+      fen: '8/8/4k3/8/4K3/4P3/8/8 b - - 0 1', zone: 'keys',
+      text: (sq) => t(`Auf dem Brett: Die Schlüsselfelder des Bauern auf e3 sind ${egListText(sq)} (getönt). Erreicht dein König eines davon, gewinnst du. Hier stehen sich die Könige gegenüber, und Schwarz ist am Zug: Sein König muss zur Seite.`,
+        `On the board: The key squares of the pawn on e3 are ${egListText(sq)} (shaded). If your king reaches one of them, you win. Here the kings face each other and it is Black’s move: the black king has to step aside.`),
+    },
+    draw: {
+      fen: '8/8/4k3/8/4K3/4P3/8/8 w - - 0 1', zone: 'keys', flip: true,
+      text: (sq) => t(`Auf dem Brett (du bist Schwarz): Dein König steht dem weißen König direkt gegenüber, und Weiß ist am Zug – das ist die Opposition. Die getönten Felder ${egListText(sq)} darf der weiße König nicht erreichen.`,
+        `On the board (you are Black): Your king faces the white king directly and it is White’s move – that is the opposition. The white king must not reach the shaded squares ${egListText(sq)}.`),
+    },
+  };
+  /** Getönte Felder der Beispielstellung (Namen wie „e5“), sortiert nach Reihe und Linie. */
+  function egDemoZone(lessonId) {
+    const demo = EG_DEMO[lessonId];
+    if (!EG || !demo || !demo.zone) return [];
+    return egSquares(demo.zone === 'square' ? EG.squareOf(demo.fen) : EG.keySquares(demo.fen));
+  }
+  /** Geprüfte Feldnamen, sortiert von a1 nach h8. */
+  function egSquares(list) {
+    const out = (Array.isArray(list) ? list : []).filter((x, i, a) => typeof x === 'string' && SQ_NAME.test(x) && a.indexOf(x) === i).slice(0, 64);
+    return out.sort((a, b) => (a[1] === b[1] ? (a < b ? -1 : 1) : a[1] < b[1] ? -1 : 1));
+  }
+  /** Gegenüberliegende Ecken einer Feldergruppe: ['a4', 'e8']. */
+  function egCorners(squares) {
+    if (!squares.length) return ['', ''];
+    const files = squares.map((x) => x[0]).sort(), ranks = squares.map((x) => x[1]).sort();
+    return [files[0] + ranks[0], files[files.length - 1] + ranks[ranks.length - 1]];
+  }
+
+  // ----- Spielobjekt und Notation -----
+
+  function egGame(fen, userSide, state) {
+    return {
+      gen: (G ? G.gen : 0) + 1, id: '', start: fen, moves: [], sans: [], sanEn: [], turns: {}, fb: {}, evals: {},
+      pos: new C.Position(fen), opening: freeOpening(), book: null, userSide, level: S.level,
+      status: 'idle', result: null, view: null, preview: null, an: {}, anP: {}, hint: 0, selCand: null, proposal: null,
+      endgame: Object.assign({
+        lesson: '', stage: 'intro', step: -1, ex: null, st: null, verdicts: {}, busy: false, hint: null, hints: 0, undos: 0, score: 0,
+        loading: null, error: false, unlocked: false, drawn: '', scene: '',
+      }, state),
+    };
+  }
+  /** Zieht in der Ausgangsstellung Schwarz zuerst, beginnt die Zählung mit „1… “. */
+  const egOffset = (g) => (String(g.start).split(' ')[1] === 'b' ? 1 : 0);
+  /** Zugnummer und Zug, z. B. „1… Kd7“ oder „2. Kc5“. */
+  function egMoveLabel(g, i) {
+    const a = i + egOffset(g);
+    return (Math.floor(a / 2) + 1) + (a % 2 === 0 ? '. ' : '… ') + g.sans[i];
+  }
+  /** Die Zugfolge der Aufgabe zum Antippen; eigene Züge sind unterstrichen. */
+  function egLine(g, current, onPick) {
+    const wrap = h('div', { class: 'mainline' }), off = egOffset(g);
+    g.sans.forEach((san, i) => {
+      const a = i + off;
+      if (a % 2 === 0) wrap.appendChild(h('span', { class: 'mv-no', text: (a / 2 + 1) + '.' }));
+      else if (i === 0) wrap.appendChild(h('span', { class: 'mv-no', text: ((a - 1) / 2 + 1) + '…' }));
+      wrap.appendChild(h('button', {
+        type: 'button', class: 'mv' + (i + 1 === current ? ' current' : '') + (i % 2 === 0 ? ' you' : ''),
+        text: san, onclick: () => onPick(i + 1), 'aria-current': i + 1 === current ? 'step' : null,
+      }));
+    });
+    return wrap;
+  }
+  function relocalizeEndgame(g) {
+    g.opening = freeOpening();
+    g.sans = g.sanEn.map((san) => C.sanDe(san));
+  }
+
+  // ----- Antworten des Rechenkerns prüfen -----
+
+  const egPair = (x) => ({ de: x && typeof x.de === 'string' ? x.de.slice(0, 600) : '', en: x && typeof x.en === 'string' ? x.en.slice(0, 600) : '' });
+  const egInt = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : dflt);
+  /** Die Aufgabe bleibt, wie sie ist (sie geht so an den Rechenkern zurück); geprüft wird, ob sie zur Bestellung passt. */
+  function egExercise(ex, lessonId, step) {
+    if (!ex || typeof ex !== 'object' || ex.lesson !== lessonId || ex.step !== step || typeof ex.fen !== 'string' || ex.fen.length > 90) return null;
+    if (!Number.isInteger(ex.seed) || !Number.isInteger(ex.budget) || ex.budget < 1 || ex.budget > 200) return null;
+    if (ex.userSide !== C.WHITE && ex.userSide !== C.BLACK) return null;
+    try {
+      const pos = new C.Position(ex.fen);
+      if (pos.side !== ex.userSide || !pos.legal().length) return null;
+    } catch (err) { return null; }
+    return ex;
+  }
+  function egVerdict(v) {
+    return {
+      quality: EG.QUALITY.includes(v.quality) ? v.quality : 'good', text: egPair(v.text),
+      pattern: typeof v.pattern === 'string' ? v.pattern.slice(0, 40) : '', lost: typeof v.lost === 'string' ? v.lost.slice(0, 20) : null,
+    };
+  }
+  function egStatus(st, ex) {
+    st = st && typeof st === 'object' ? st : {};
+    const used = egInt(st.movesUsed, 0, 999, 0);
+    return {
+      state: ['solved', 'failed'].includes(st.state) ? st.state : 'running', reason: typeof st.reason === 'string' ? st.reason.slice(0, 40) : null,
+      text: egPair(st.text), movesUsed: used, movesLeft: egInt(st.movesLeft, 0, 999, Math.max(0, ex.budget - used)), budget: ex.budget,
+    };
+  }
+  /** Stand einer laufenden Aufgabe, in der der Lernende am Zug ist – ohne Rechenkern: Er hat jeden zweiten Zug gemacht. */
+  function egRunning(g) {
+    const ex = g.endgame.ex, used = Math.ceil(g.moves.length / 2);
+    return { state: 'running', reason: null, text: egPair(null), movesUsed: used, movesLeft: Math.max(0, ex.budget - used), budget: ex.budget };
+  }
+
+  // ----- Ablauf -----
+
+  /** Erzeugt die Endspieltabellen im Hintergrund, sobald der Lernende beim Training ist (einmal je Rechenkern). */
+  let egWarmed = null;
+  function egWarm() {
+    if (!EG || !oppEngine || oppEngine.inline || !oppEngine.worker || egWarmed === oppEngine.worker) return;
+    const w = egWarmed = oppEngine.worker;
+    egRequest('eg.warm', {}).catch(() => { if (egWarmed === w) egWarmed = null; });
+  }
+
+  /** Öffnet eine Lektion: zuerst die Einführung; mit `step` gleich diese Aufgabe (höchstens die nächste offene). */
+  function startEndgame(lessonId, step) {
+    const lesson = egLesson(lessonId);
+    if (!lesson || !oppEngine) return;
+    enterTraining('endgame', { lesson: lesson.id, step: -1 });
+    egWarm();
+    egIntro(true);
+    if (Number.isInteger(step)) egLoad(step);
+    focusPanel('Coach');
+  }
+
+  /** Einführung der Lektion mit Beispielstellung, Merksätzen und den Aufgaben zur Auswahl. */
+  function egIntro(quiet) {
+    if (!T || T.kind !== 'endgame') return;
+    const demo = EG_DEMO[T.lesson] || EG_DEMO.queen;
+    egSeq++;
+    G = egGame(demo.fen, demo.flip ? C.BLACK : C.WHITE, { lesson: T.lesson, stage: 'intro' });
+    T.step = -1;
+    board.setFlipped(!!demo.flip);
+    selectTab('Coach');
+    render();
+    if (!quiet) focusPanel('Coach');
+    $('announce').textContent = `${egName()}: ${egTitle(T.lesson)}.`;
+  }
+
+  const egSeed = () => 1 + Math.floor(Math.random() * 2147480000);
+  const EG_RETRIES = 3;
+
+  /** Bereitet eine Aufgabe vor. `seed` nur für „Noch einmal“: derselbe Startwert gibt dieselbe Stellung. */
+  function egLoad(step, seed) {
+    if (!T || T.kind !== 'endgame' || !G.endgame) return;
+    const lesson = egLesson(T.lesson), E = G.endgame, g = G;
+    step = Math.max(0, Math.min(lesson.steps - 1, egProgress(lesson.id).done, Number.isInteger(step) ? step : 0));
+    const seq = ++egSeq, key = lesson.id + ':' + step, repeat = Number.isInteger(seed);
+    E.loading = step; E.error = false; E.busy = false; E.hint = null;
+    g.status = 'idle'; g.view = null;
+    selectTab('Coach');
+    render();
+    const fresh = () => G === g && seq === egSeq;
+    // Treppenmatt: Jede Aufgabe rechnet der Schachcomputer aus – dort höchstens ein zweiter Anlauf
+    const retries = lesson.kind === 'KRRK' ? 1 : EG_RETRIES;
+    const order = (n, s) => egRequest('eg.start', { lesson: lesson.id, seed: s, step }).then((raw) => {
+      if (!fresh()) return;
+      const ex = egExercise(raw, lesson.id, step);
+      if (!ex) throw new Error('Aufgabe passt nicht');
+      if (!repeat && n < retries && egLastFen[key] === ex.fen) { order(n + 1, 1 + (s + 7919) % 2147480000); return; }
+      egBegin(ex);
+    }).catch(() => {
+      if (!fresh()) return;
+      E.loading = null; E.error = true;
+      // die Aufgabe, die bis eben lief, geht weiter – der Lernende ist am Zug
+      if (E.stage === 'play' && E.st && E.st.state === 'running') {
+        if (g.moves.length % 2) egTakeBack(g, 1);
+        E.st = egRunning(g); g.status = 'user';
+      }
+      render();
+      $('announce').textContent = t('Die Aufgabe ließ sich nicht vorbereiten.', 'The exercise could not be prepared.');
+    });
+    order(0, repeat ? seed : egSeed());
+  }
+
+  function egBegin(ex) {
+    const lesson = egLesson(ex.lesson), had = panelHasFocus('Coach');
+    egLastFen[ex.lesson + ':' + ex.step] = ex.fen;
+    egSeq++;
+    G = egGame(ex.fen, ex.userSide, { lesson: ex.lesson, stage: 'play', step: ex.step, ex });
+    G.endgame.st = egRunning(G);
+    G.status = 'user';
+    T.step = ex.step;
+    board.setFlipped(ex.userSide === C.BLACK);
+    selectTab('Coach');
+    render();
+    if (had) focusPanel('Coach');
+    $('announce').textContent = t(`Aufgabe ${ex.step + 1} von ${lesson.steps}: ${egSay(ex.label)}. Du spielst ${sideWord(ex.userSide)}. ${egSay(ex.task)}`,
+      `Exercise ${ex.step + 1} of ${lesson.steps}: ${egSay(ex.label)}. You play ${sideWord(ex.userSide)}. ${egSay(ex.task)}`);
+  }
+  const panelHasFocus = (name) => { const p = $('panel' + name), a = document.activeElement; return !!a && (a === document.body || p.contains(a) || a === p); };
+
+  /** Nimmt die letzten `n` Halbzüge vom Brett (samt ihrer Urteile). */
+  function egTakeBack(g, n) {
+    const keep = Math.max(0, g.moves.length - n);
+    g.moves.length = keep; g.sans.length = keep; g.sanEn.length = keep;
+    g.pos = C.replay(g.start, g.moves);
+    for (const k of Object.keys(g.endgame.verdicts)) if (+k >= keep) delete g.endgame.verdicts[k];
+  }
+
+  /** Zug des Lernenden: sofort aufs Brett, dann Urteil und Antwort aus dem Rechenkern. */
+  function egMove(m) {
+    const g = G, E = g.endgame;
+    if (E.stage !== 'play' || E.busy || E.loading !== null || !E.st || E.st.state !== 'running') { renderBoard(false); return; }
+    const before = g.moves.slice(), ply = before.length, uci = g.pos.uci(m), seq = ++egSeq, t0 = Date.now();
+    E.busy = true; E.hint = null; g.status = 'cpu';
+    pushMove(m);
+    render();
+    const fresh = () => G === g && seq === egSeq;
+    /** Der Zug gilt nicht (oder der Rechenkern antwortet nicht): zurück auf das Feld, der Lernende ist wieder am Zug. */
+    const refuse = (text) => {
+      egTakeBack(g, g.moves.length - ply);
+      E.busy = false; g.status = 'user';
+      render();
+      $('announce').textContent = text;
+    };
+    egRequest('eg.turn', { exercise: E.ex, moves: before, move: uci }).then(async (r) => {
+      if (!fresh()) return;
+      if (!r || !r.verdict) { refuse(t('Dieser Zug ist nicht möglich.', 'This move is not possible.')); return; }
+      const verdict = E.verdicts[ply] = egVerdict(r.verdict);
+      const reply = r.reply && typeof r.reply.move === 'string' ? g.pos.moveFromUci(r.reply.move) : 0;
+      let heard = egSay(verdict.text);
+      if (reply) {
+        // das Urteil steht schon da, während der Gegner „überlegt“
+        renderCoach(); renderGame();
+        await delay(Math.max(0, 600 - (Date.now() - t0)));
+        if (!fresh()) return;
+        pushMove(reply);
+        heard += ' ' + t(`${sideWord(g.userSide ^ 1)} antwortet ${g.sans[g.sans.length - 1]}.`, `${sideWord(g.userSide ^ 1)} replies ${g.sans[g.sans.length - 1]}.`);
+      }
+      E.busy = false;
+      E.st = egStatus(reply ? r.after : r.status, E.ex);
+      if (E.st.state === 'running') {
+        g.status = 'user';
+        render();
+        $('announce').textContent = heard;
+      } else egFinish(heard);
+    }).catch(() => { if (fresh()) refuse(t('Der Zug ließ sich nicht prüfen. Versuch es noch einmal.', 'The move could not be checked. Try again.')); });
+  }
+
+  /** Aufgabe gelöst oder gescheitert: Ergebnis im Lernstand eintragen und die Ergebniskarte zeigen. */
+  function egFinish(heard) {
+    const g = G, E = g.endgame, ex = E.ex, st = E.st, solved = st.state === 'solved';
+    const before = egProgress(ex.lesson).done;
+    // zurückgenommene Züge zählen in der Wertung mit
+    const counted = Object.assign({}, st, { movesUsed: st.movesUsed + E.undos });
+    E.stage = 'done'; E.hint = null; g.status = 'idle';
+    E.score = solved ? EG.score(ex, counted.movesUsed) : 0;
+    P.endgames = EG.record(P.endgames, ex, counted, Date.now());
+    E.unlocked = egProgress(ex.lesson).done > before;
+    sound(solved ? 'good' : 'bad');
+    selectTab('Coach');
+    render();
+    $('announce').textContent = (heard ? heard + ' ' : '') + egSay(st.text);
+    save();
+  }
+
+  /** Zurücknehmen geht, solange die Aufgabe läuft – und nach einem Fehlschlag, um den letzten Zug besser zu machen. */
+  function egCanUndo() {
+    const E = G && G.endgame;
+    return !!E && !!E.ex && !E.busy && E.loading === null && G.moves.length > 0 && (E.stage === 'play' || (E.stage === 'done' && E.st.state === 'failed'));
+  }
+  /** „Zug zurück“: der letzte eigene Zug samt Antwort. Jeder zurückgenommene Zug zählt in der Wertung als gespielter Zug. */
+  function egUndo() {
+    if (!egCanUndo()) return;
+    const g = G, E = g.endgame;
+    egSeq++;
+    egTakeBack(g, g.moves.length % 2 === 0 ? 2 : 1);
+    E.undos++; E.stage = 'play'; E.hint = null; E.score = 0; E.unlocked = false;
+    E.st = egRunning(g);
+    g.status = 'user'; g.view = null;
+    render();
+    $('announce').textContent = t('Zug zurückgenommen. Du bist am Zug.', 'Move taken back. It is your move.');
+  }
+
+  /** Tipp in drei Stufen: Idee, Figur, Zug. Die Stufen gelten für die Stellung, in der gefragt wurde. */
+  function egHint() {
+    const g = G, E = g.endgame;
+    if (!E || E.stage !== 'play' || E.busy || E.loading !== null || g.status !== 'user') return;
+    const at = g.moves.length, have = E.hint && E.hint.at === at ? E.hint : null;
+    g.view = null;
+    selectTab('Coach');
+    if (have && have.level >= 3) { render(); return; }
+    const level = (have ? have.level : 0) + 1, seq = ++egSeq;
+    egRequest('eg.hint', { exercise: E.ex, moves: g.moves.slice(), level }).then((r) => {
+      if (G !== g || seq !== egSeq || !r || typeof r !== 'object') return;
+      const move = typeof r.move === 'string' && g.pos.moveFromUci(r.move) ? r.move : null;
+      const texts = Object.assign({}, have ? have.texts : null);
+      texts[level] = egPair(r.text);
+      E.hint = {
+        at, level, texts, from: typeof r.from === 'string' && SQ_NAME.test(r.from) ? r.from : null, move,
+        squares: egSquares(r.squares),
+      };
+      if (!have) E.hints++;
+      render();
+      $('announce').textContent = t('Tipp: ', 'Hint: ') + egSay(texts[level]) + ' ' + egHintMarks(E);
+    }).catch(() => { /* ohne Tipp geht es weiter */ });
+  }
+  /** Was der Tipp auf dem Brett markiert – als Text, damit es auch ohne Blick aufs Brett ankommt. */
+  function egHintMarks(E) {
+    const hd = E.hint, parts = [];
+    if (!hd) return '';
+    if (hd.squares.length) {
+      parts.push(E.lesson === 'square'
+        ? t(`Getönt ist das Quadrat des Bauern: von ${egCorners(hd.squares).join(' bis ')}.`, `Shaded is the square of the pawn: from ${egCorners(hd.squares).join(' to ')}.`)
+        : t(`Getönt ${hd.squares.length === 1 ? 'ist das Schlüsselfeld' : 'sind die Schlüsselfelder'} ${egListText(hd.squares)}.`, `Shaded: the key ${hd.squares.length === 1 ? 'square' : 'squares'} ${egListText(hd.squares)}.`));
+    }
+    if (hd.level >= 3 && hd.move) parts.push(t('Der Pfeil zeigt den Zug.', 'The arrow shows the move.'));
+    else if (hd.level >= 2 && hd.from) parts.push(t(`Das Feld ${hd.from} ist markiert.`, `The square ${hd.from} is marked.`));
+    return parts.join(' ');
+  }
+
+  /** Markierungen der Lektion auf dem Brett: Beispiel der Einführung oder der Tipp zur aktuellen Stellung. */
+  function egOverlay(v, arrows, marks) {
+    const E = G.endgame;
+    if (!v.live) return;
+    if (E.stage === 'intro') {
+      const demo = EG_DEMO[E.lesson];
+      if (!demo) return;
+      for (const name of egDemoZone(E.lesson)) marks.push({ sq: C.sqFromName(name), kind: 'zone' });
+      for (const name of demo.ring || []) marks.push({ sq: C.sqFromName(name), kind: 'plan' });
+      if (demo.arrow) arrows.push(Object.assign(uciSquares(demo.arrow), { kind: 'plan' }));
+      return;
+    }
+    const hd = E.hint;
+    if (E.stage !== 'play' || !hd || hd.at !== G.moves.length) return;
+    for (const name of hd.squares) marks.push({ sq: C.sqFromName(name), kind: 'zone' });
+    if (hd.level >= 3 && hd.move) arrows.push(Object.assign(uciSquares(hd.move), { kind: 'plan' }));
+    else if (hd.level >= 2 && hd.from) marks.push({ sq: C.sqFromName(hd.from), kind: 'plan' });
+  }
+
+  // ----- Anzeige -----
+
+  /** Urteil als Schild wie bei den Zügen einer Partie; „dauert länger“ gibt es nur hier. */
+  function egBadge(verdict) {
+    const q = verdict.quality === 'slow' ? { label: t('Dauert länger', 'Takes longer'), glyph: '?!', tone: 'warn' }
+      : Coach.QUALITY[verdict.quality] || Coach.QUALITY.good;
+    return h('span', { class: 'badge ' + q.tone, 'data-quality': verdict.quality }, q.label, q.glyph ? h('b', { text: ' ' + q.glyph }) : null);
+  }
+  const egDot = (verdict) => (!verdict ? '' : verdict.quality === 'slow' ? 'inacc' : verdict.quality);
+  const egSolvedText = (lesson, done) => (done >= lesson.steps
+    ? t(`Alle ${lesson.steps} Aufgaben gelöst`, `All ${lesson.steps} exercises solved`)
+    : t(`${done} von ${lesson.steps} Aufgaben gelöst`, `${done} of ${lesson.steps} exercises solved`));
+
+  /** Die Aufgaben einer Lektion mit Stand: gelöste bleiben wiederholbar, die nächste ist offen, spätere sind noch gesperrt. */
+  function egSteps(lesson, where) {
+    const done = egProgress(lesson.id).done, E = G.endgame;
+    return h('ol', { class: 'eg-steps', id: where + 'Steps', role: 'list' }, lesson.exercises.map((x, i) => {
+      const state = i < done ? 'done' : i === done ? 'next' : 'locked';
+      const running = !!E && E.lesson === lesson.id && E.stage !== 'intro' && E.step === i;
+      const label = egSay(x.label), word = state === 'done' ? t('Wiederholen', 'Repeat') : t('Starten', 'Start');
+      return h('li', { class: 'eg-step eg-' + state, 'data-step': String(i), 'data-state': state, 'aria-current': running ? 'step' : null },
+        h('span', { class: 'path-mark', 'aria-hidden': 'true', text: state === 'done' ? '✓' : String(i + 1) }),
+        h('span', { class: 'eg-step-title' }, h('span', { class: 'sr-only', text: t(`Aufgabe ${i + 1}: `, `Exercise ${i + 1}: `) }), label),
+        h('span', { class: 'tag eg-step-state', text: running ? t('Läuft gerade', 'In progress') : state === 'done' ? t('Gelöst', 'Solved') : state === 'next' ? t('Als Nächstes', 'Up next') : t('Noch gesperrt', 'Still locked') }),
+        state === 'locked' ? null : h('button', {
+          type: 'button', class: 'btn btn-small' + (state === 'next' ? '' : ' btn-quiet'), 'data-act': 'eg-step', 'data-fk': where + 'Step' + i, 'data-step': String(i),
+          text: word, 'aria-label': t(`Aufgabe ${i + 1} ${state === 'done' ? 'wiederholen' : 'starten'}: ${label}`, `${word} exercise ${i + 1}: ${label}`),
+          onclick: () => { egLoad(i); focusPanel('Coach'); },
+        }));
+    }));
+  }
+
+  /** Karte der Lektion im Reiter „Coach“: Einführung, laufende Aufgabe oder Ergebnis. */
+  function egCard() {
+    const g = G, E = g.endgame, lesson = egLesson(E.lesson), prog = egProgress(lesson.id);
+    const btn = (act, cls, text, onclick, extra) => h('button', Object.assign({ type: 'button', class: 'btn btn-small' + (cls ? ' ' + cls : ''), 'data-act': act, 'data-fk': act, text, onclick }, extra));
+    const back = (cls) => btn('train-stop', cls, t('Zurück zur Partie', 'Back to the game'), leaveTraining);
+    const waiting = E.loading !== null ? h('p', { class: 'muted thinking', id: 'egLoading', role: 'status', text: t(`Aufgabe ${E.loading + 1} wird vorbereitet`, `Preparing exercise ${E.loading + 1}`) }) : null;
+    const failed = E.error ? h('div', { class: 'alert', role: 'alert', id: 'egError' }, h('p', { text: t('Die Aufgabe ließ sich nicht vorbereiten. Versuch es noch einmal.', 'The exercise could not be prepared. Try again.') })) : null;
+
+    if (E.stage === 'intro') {
+      const demo = EG_DEMO[lesson.id], next = Math.min(prog.done, lesson.steps - 1), all = prog.done >= lesson.steps;
+      const acts = h('div', { class: 'actions' },
+        btn('eg-start', 'btn-primary', all ? t('Aufgabe 1 wiederholen', 'Repeat exercise 1') : t(`Aufgabe ${next + 1} starten`, `Start exercise ${next + 1}`), () => { egLoad(all ? 0 : next); focusPanel('Coach'); }, { disabled: E.loading !== null }),
+        back('btn-quiet'));
+      const card = h('section', { class: 'card eg', id: 'egCard', 'data-state': 'intro', 'data-lesson': lesson.id, 'data-done': String(prog.done) },
+        h('div', { class: 'kicker kicker-coach', text: t(`${egName()} · Lektion ${EG_LESSONS.indexOf(lesson) + 1} von ${EG_LESSONS.length}`, `${egName()} · Lesson ${EG_LESSONS.indexOf(lesson) + 1} of ${EG_LESSONS.length}`) }),
+        h('h2', { class: 'h2', id: 'egTitle', text: egSay(lesson.title) }),
+        h('div', { class: 'taglist' },
+          h('span', { class: 'tag', text: difficulty(lesson.difficulty) }),
+          h('span', { class: 'tag', id: 'egSolved', text: egSolvedText(lesson, prog.done) })),
+        // wer die Lektion schon kennt, soll nicht erst am Text vorbeirollen müssen: Dann stehen die Knöpfe oben
+        prog.done ? acts : null,
+        h('p', { id: 'egIntro', text: egSay(lesson.intro) }),
+        demo ? h('p', { class: 'help', id: 'egDemo', text: demo.text(egDemoZone(lesson.id)) }) : null);
+      if (waiting) card.appendChild(waiting);
+      if (failed) card.appendChild(failed);
+      if (!prog.done) card.appendChild(acts);
+      card.appendChild(h('div', { class: 'h3', text: t('Merksätze', 'Rules of thumb') }));
+      card.appendChild(h('ul', { class: 'bullets', id: 'egRules' }, lesson.rules.map((r) => h('li', { text: egSay(r) }))));
+      card.appendChild(h('div', { class: 'h3', text: t('Die Aufgaben', 'The exercises') }));
+      card.appendChild(egSteps(lesson, 'eg'));
+      return card;
+    }
+
+    const ex = E.ex, st = E.st, done = E.stage === 'done', solved = done && st.state === 'solved';
+    const len = g.moves.length, opp = sideWord(g.userSide ^ 1);
+    const card = h('section', {
+      class: 'card proposal eg' + (done ? (solved ? ' proposal-confirm' : ' proposal-warn') : ''), id: 'egCard', 'data-state': E.stage, 'data-lesson': lesson.id,
+      'data-step': String(ex.step), 'data-result': st.state, 'data-reason': st.reason || '', 'data-side': ex.userSide === C.BLACK ? 'b' : 'w',
+    },
+      h('div', { class: 'kicker kicker-coach', text: t(`${egName()} · Aufgabe ${ex.step + 1} von ${lesson.steps}`, `${egName()} · Exercise ${ex.step + 1} of ${lesson.steps}`) }),
+      h('h2', { class: 'h2', id: 'egTitle', text: egSay(ex.label) }),
+      h('div', { class: 'taglist' },
+        h('span', { class: 'tag', text: egSay(lesson.title) }),
+        h('span', { class: 'tag', id: 'egSide', text: t('Du spielst ', 'You play ') + sideWord(ex.userSide) }),
+        h('span', { class: 'tag', id: 'egBudget', 'data-left': String(st.movesLeft), text: done
+          ? t(`${egMovesWord(st.movesUsed)} gespielt`, `${egMovesWord(st.movesUsed)} played`)
+          : t(`noch ${egMovesWord(st.movesLeft)}`, `${egMovesWord(st.movesLeft)} left`) })),
+      h('p', { class: 'ask', id: 'egTask', text: egSay(ex.task) }));
+
+    // der Teil, der sich mit jedem Zug ändert
+    const part = h('div', { class: 'eg-state', id: 'egState' });
+    card.appendChild(part);
+    const add = (el) => { part.appendChild(el); return el; };
+    const lastOwn = len ? (len % 2 === 0 ? len - 2 : len - 1) : -1, verdict = lastOwn >= 0 ? E.verdicts[lastOwn] : null;
+    if (done) {
+      add(h('p', { class: 'verdict', id: 'egResult', text: solved ? t('Aufgabe gelöst', 'Exercise solved') : t('Noch nicht geschafft', 'Not solved yet') }));
+      add(h('p', { id: 'egResultText', text: egSay(st.text) }));
+    }
+    if (verdict) {
+      add(h('div', { class: 'move-head', id: 'egVerdictHead' }, h('span', { class: 'move-mid', text: egMoveLabel(g, lastOwn) }), egBadge(verdict)));
+      add(h('p', { id: 'egVerdict', text: egSay(verdict.text) }));
+    }
+    if (E.busy) {
+      add(h('p', { class: 'muted thinking', id: 'egWait', text: verdict ? t(`${opp} antwortet`, `${opp} is replying`) : t(`Ich prüfe ${g.sans[len - 1]}`, `I am checking ${g.sans[len - 1]}`) }));
+    } else if (!done) {
+      if (len && len % 2 === 0) add(h('p', { class: 'help', id: 'egReply', text: t(`${opp} hat ${egMoveLabel(g, len - 1)} geantwortet. Du bist am Zug.`, `${opp} has replied ${egMoveLabel(g, len - 1)}. It is your move.`) }));
+      else if (!len) add(h('p', { class: 'help', id: 'egGo', text: t('Zieh auf dem Brett. Der Coach sagt dir zu jedem Zug, ob er zur Methode passt.', 'Make your move on the board. After every move the coach tells you whether it fits the method.') }));
+      if (g.view !== null) add(h('p', { class: 'help', text: t('Du blätterst gerade in der Zugfolge. Zum Ziehen zurück zur aktuellen Stellung.', 'You are stepping through the moves. To make a move, go back to the current position.') }));
+    }
+    const hd = !done && E.hint && E.hint.at === len ? E.hint : null;
+    if (hd) {
+      const box = add(h('div', { class: 'eg-hint', id: 'egHint', 'data-level': String(hd.level) }));
+      [1, 2, 3].filter((l) => hd.texts[l]).forEach((l, i) => box.appendChild(h('p', null, i === 0 ? h('b', { text: t('Tipp: ', 'Hint: ') }) : null, egSay(hd.texts[l]))));
+      const marks = egHintMarks(E);
+      if (marks) box.appendChild(h('p', { class: 'eg-marks', id: 'egMarks', text: marks }));
+    }
+    if (solved) {
+      const used = st.movesUsed, undos = E.undos;
+      add(h('p', { id: 'egScore', 'data-score': String(E.score), text: t(`Wertung: ${E.score} von 100.`, `Score: ${E.score} out of 100.`)
+        + (ex.optimal ? ' ' + t(`Du hast ${egMovesWord(used)} gebraucht, möglich ${ex.optimal === 1 ? 'war' : 'waren'} ${ex.optimal}.`, `You needed ${egMovesWord(used)}; ${ex.optimal} ${ex.optimal === 1 ? 'was' : 'were'} possible.`) : '')
+        + (undos ? ' ' + t(`${egWords(undos, 'zurückgenommener Zug zählt', 'zurückgenommene Züge zählen')} mit.`, `${egWords(undos, 'move taken back counts', 'moves taken back count')} as well.`) : '')
+        + (E.hints ? ' ' + t('Gelöst mit Tipp.', 'Solved with a hint.') : '') }));
+      add(h('p', { class: 'help', id: 'egProgress', 'data-done': String(prog.done), text: (prog.done >= lesson.steps
+        ? t(`Alle ${lesson.steps} Aufgaben dieser Lektion sind gelöst.`, `All ${lesson.steps} exercises of this lesson are solved.`)
+        : t(`${prog.done} von ${lesson.steps} Aufgaben dieser Lektion gelöst.`, `${prog.done} of ${lesson.steps} exercises of this lesson solved.`))
+        + (E.unlocked && prog.done < lesson.steps ? ' ' + t(`Aufgabe ${prog.done + 1} ist jetzt offen.`, `Exercise ${prog.done + 1} is now open.`) : '') }));
+    }
+    if (waiting) add(waiting);
+    if (failed) add(failed);
+
+    const acts = h('div', { class: 'actions' });
+    const loading = E.loading !== null;
+    if (!done) {
+      const level = hd ? hd.level : 0;
+      acts.appendChild(btn('eg-hint', 'btn-coach', level === 0 ? t('Tipp', 'Hint') : level === 1 ? t('Welche Figur?', 'Which piece?') : t('Zug zeigen', 'Show the move'), egHint,
+        { disabled: E.busy || loading || g.view !== null || level >= 3 }));
+      acts.appendChild(btn('eg-undo', '', t('Zug zurück', 'Take back move'), egUndo, { disabled: !egCanUndo() }));
+      acts.appendChild(btn('eg-rules', '', t('Merksätze', 'Rules of thumb'), () => { selectTab('Plan'); focusPanel('Plan'); }));
+      acts.appendChild(back('btn-quiet'));
+    } else {
+      const last = ex.step + 1 >= lesson.steps;
+      const next = !last && ex.step + 1 <= prog.done ? btn('eg-next', solved ? 'btn-primary' : '', t('Nächste Aufgabe', 'Next exercise'), () => egLoad(ex.step + 1), { disabled: loading }) : null;
+      const again = btn('eg-again', solved ? '' : 'btn-primary', t('Noch einmal', 'Again'), () => egLoad(ex.step, ex.seed), { disabled: loading });
+      // nach der letzten Aufgabe: die nächste Lektion, in der noch etwas offen ist
+      const order = EG_LESSONS.slice(EG_LESSONS.indexOf(lesson) + 1).concat(EG_LESSONS.slice(0, EG_LESSONS.indexOf(lesson)));
+      const other = solved && last ? order.find((l) => egProgress(l.id).done < l.steps) : null;
+      if (solved) {
+        if (next) acts.appendChild(next);
+        if (other) acts.appendChild(btn('eg-lesson', 'btn-primary', t(`Nächste Lektion: ${egSay(other.title)}`, `Next lesson: ${egSay(other.title)}`), () => startEndgame(other.id)));
+        acts.appendChild(again);
+      } else {
+        acts.appendChild(again);
+        acts.appendChild(btn('eg-undo', '', t('Zug zurück', 'Take back move'), egUndo, { disabled: !egCanUndo() }));
+        if (next) acts.appendChild(next);
+      }
+      acts.appendChild(btn('eg-overview', '', t('Alle Aufgaben', 'All exercises'), () => egIntro()));
+      acts.appendChild(back(solved && !next && !other ? 'btn-primary' : 'btn-quiet'));
+    }
+    card.appendChild(acts);
+    if (len) {
+      card.appendChild(h('div', { class: 'trap-line', id: 'egLine' },
+        h('div', { class: 'kicker', text: t('Zugfolge', 'Moves') }),
+        egLine(g, g.view === null ? len : g.view, (i) => setView(i))));
+    }
+    return card;
+  }
+
+  /** Reiter „Strategie“ während einer Lektion: Methode, Merksätze und die Aufgaben. */
+  function egPlan(panel) {
+    const E = G.endgame, lesson = egLesson(E.lesson), prog = egProgress(lesson.id);
+    panel.appendChild(h('h2', { class: 'h2', text: egSay(lesson.title) }));
+    panel.appendChild(h('div', { class: 'taglist' },
+      h('span', { class: 'tag', text: egName() }), h('span', { class: 'tag', text: difficulty(lesson.difficulty) }),
+      h('span', { class: 'tag', text: egSolvedText(lesson, prog.done) })));
+    panel.appendChild(h('p', { class: 'prose', text: egSay(lesson.goal) }));
+    panel.appendChild(h('p', { class: 'prose', id: 'egPlanIntro', text: egSay(lesson.intro) }));
+    panel.appendChild(h('div', { class: 'h3', text: t('Merksätze', 'Rules of thumb') }));
+    panel.appendChild(h('ul', { class: 'bullets', id: 'egPlanRules' }, lesson.rules.map((r) => h('li', { text: egSay(r) }))));
+    panel.appendChild(h('div', { class: 'h3', text: t('Die Aufgaben', 'The exercises') }));
+    panel.appendChild(egSteps(lesson, 'egPlan'));
+    panel.appendChild(h('div', { class: 'actions' },
+      h('button', { type: 'button', class: 'btn', text: E.stage === 'intro' ? t('Zur Einführung', 'Go to the introduction') : t('Zur Aufgabe', 'Go to the exercise'), onclick: () => { selectTab('Coach'); focusPanel('Coach'); } }),
+      h('button', { type: 'button', class: 'btn', text: t('Zurück zur Partie', 'Back to the game'), onclick: leaveTraining })));
+  }
+
+  /** Reiter „Partie“ während einer Lektion: die Züge der Aufgabe mit den Urteilen als Punkten. */
+  function egMoves(panel) {
+    const g = G, E = g.endgame, lesson = egLesson(E.lesson);
+    panel.appendChild(h('div', { class: 'kicker', id: 'gameKicker', text: `${egName()} · ${egSay(lesson.title)}`
+      + (E.ex ? t(` · Aufgabe ${E.ex.step + 1}`, ` · Exercise ${E.ex.step + 1}`) : '') }));
+    if (!E.ex || !g.moves.length) {
+      panel.appendChild(h('p', { class: 'prose muted', text: E.ex ? t('Noch kein Zug gespielt. Hier stehen die Züge der Aufgabe.', 'No move played yet. The moves of the exercise will appear here.')
+        : t('Sobald du eine Aufgabe startest, stehen hier ihre Züge.', 'As soon as you start an exercise, its moves will appear here.') }));
+      return;
+    }
+    panel.appendChild(h('div', { class: 'h3', text: t('Mitschrift', 'Move list') }));
+    const table = h('div', { class: 'movetable', id: 'egTable' }), off = egOffset(g);
+    const cur = g.view === null ? g.moves.length : g.view;
+    g.sans.forEach((san, i) => {
+      const a = i + off;
+      if (a % 2 === 0 || i === 0) table.appendChild(h('span', { class: 'no', text: (Math.floor(a / 2) + 1) + '.' }));
+      // Schwarz beginnt: Der Platz des weißen Zugs bleibt leer
+      if (i === 0 && off) table.appendChild(h('span', { class: 'mv-gap', 'aria-hidden': 'true', text: '…' }));
+      const v = E.verdicts[i];
+      table.appendChild(h('button', { type: 'button', class: 'mv' + (cur === i + 1 ? ' current' : ''), onclick: () => setView(i + 1), 'aria-label': egMoveLabel(g, i) },
+        h('span', { class: 'q ' + egDot(v) }), san));
+    });
+    panel.appendChild(table);
+    panel.appendChild(h('p', { class: 'help', text: t('Tippe einen Zug an, um die Stellung zu sehen. Die Punkte zeigen, wie gut deine Züge zur Methode passen.', 'Tap a move to see the position. The dots show how well your moves fit the method.') }));
+  }
+
+  /** Abschnitt „Endspiel-Grundlagen“ im Reiter „Training“: die Lektionen mit Stand; unabhängig von der Eröffnung. */
+  function egSection() {
+    if (!EG_LESSONS.length) return null;
+    const total = EG_LESSONS.reduce((n, l) => n + l.steps, 0), solved = EG_LESSONS.reduce((n, l) => n + Math.min(l.steps, egProgress(l.id).done), 0);
+    return h('section', { class: 'card', id: 'endgameCard', 'data-solved': String(solved), 'data-total': String(total) },
+      h('div', { class: 'kicker', text: egName() }),
+      h('p', { text: t(`${EG_LESSONS.length} kurze Lektionen für das Ende der Partie: mattsetzen, einen Bauern zur Dame führen, Remis halten. Sie passen zu jeder Eröffnung.`,
+        `${EG_LESSONS.length} short lessons for the end of the game: delivering checkmate, queening a pawn, holding a draw. They go with every opening.`) }),
+      h('p', { class: 'help', id: 'endgameInfo', text: t(`${solved} von ${total} Aufgaben gelöst.`, `${solved} of ${total} exercises solved.`) }),
+      h('ol', { class: 'path', id: 'endgameList', role: 'list' }, EG_LESSONS.map((l, i) => {
+        const prog = egProgress(l.id), all = prog.done >= l.steps, title = egSay(l.title);
+        const running = !!T && T.kind === 'endgame' && T.lesson === l.id;
+        const word = running ? t('Weiter üben', 'Continue practicing') : all ? t('Wiederholen', 'Repeat') : prog.done ? t('Weiter', 'Continue') : t('Starten', 'Start');
+        return h('li', { class: 'path-step eg-lesson' + (all ? ' path-done' : ''), 'data-lesson': l.id, 'data-done': String(prog.done), 'data-best': String(prog.best) },
+          h('span', { class: 'path-mark', 'aria-hidden': 'true', text: all ? '✓' : String(i + 1) }),
+          h('div', { class: 'path-body' },
+            h('div', { class: 'path-head' },
+              h('span', { class: 'path-title' }, h('span', { class: 'sr-only', text: t(`Lektion ${i + 1}: `, `Lesson ${i + 1}: `) }), title),
+              h('span', { class: 'tag path-state', text: difficulty(l.difficulty) })),
+            h('p', { class: 'path-text', text: egSay(l.goal) }),
+            h('p', { class: 'help path-detail', text: egSolvedText(l, prog.done)
+              + (prog.best ? t(` · beste Wertung ${prog.best} von 100`, ` · best score ${prog.best} out of 100`) : '') + (running ? ' · ' + t('Läuft gerade.', 'In progress.') : '') }),
+            h('div', { class: 'actions' }, h('button', {
+              type: 'button', class: 'btn btn-small' + (all && !running ? ' btn-quiet' : ''), 'data-act': 'eg-open', 'data-lesson': l.id, text: word, 'aria-label': `${word}: ${title}`,
+              onclick: () => { if (T && T.kind === 'endgame' && T.lesson === l.id) { selectTab('Coach'); focusPanel('Coach'); } else startEndgame(l.id); },
+            }))));
+      })));
+  }
+
+  /** Führt zum Abschnitt „Endspiel-Grundlagen“ im Reiter „Training“ (auch für das Menü der Mac-App). */
+  function showEndgames() {
+    selectTab('Train');
+    const panel = $('panelTrain'), card = $('endgameCard');
+    if (!card) return;
+    jumpScroll(panel, Math.max(0, card.offsetTop - panel.offsetTop - 8));
+    const first = card.querySelector('button');
+    if (first) first.focus({ preventScroll: true }); else panel.focus({ preventScroll: true });
+  }
+
+  /** Für Tests und state(): Aufgabe, Stand, Tipp und Urteile der laufenden Lektion. */
+  function egState() {
+    const E = G.endgame, ex = E.ex, st = E.st;
+    const verdicts = {};
+    for (const k of Object.keys(E.verdicts)) verdicts[k] = { quality: E.verdicts[k].quality, pattern: E.verdicts[k].pattern, lost: E.verdicts[k].lost };
+    return {
+      lesson: E.lesson, step: E.step, loading: E.loading, busy: E.busy, hints: E.hints, undos: E.undos, score: E.score, verdicts,
+      exercise: ex ? { seed: ex.seed, fen: ex.fen, userSide: ex.userSide, role: ex.role, target: ex.target, budget: ex.budget, optimal: ex.optimal } : null,
+      result: st ? st.state : '', reason: st ? st.reason : null, movesLeft: st ? st.movesLeft : null, movesUsed: st ? st.movesUsed : null,
+      hint: E.hint ? { at: E.hint.at, level: E.hint.level, from: E.hint.from, move: E.hint.move, squares: E.hint.squares.slice() } : null,
+      progress: Object.assign({}, egProgress(E.lesson)),
+    };
+  }
+
+  // ----- Nach einer Partie: passt eine Lektion zu dem, was auf dem Brett war? -----
+
+  /** Ab so vielen eigenen Zügen mit König und Dame, Turm oder zwei Türmen gegen den blanken König rät der Coach zur Lektion. */
+  const EG_SLOW_MATE = 20;
+  /**
+   * Schaut nur auf Material und Ergebnis der beendeten Partie (kein Rechnen): { lesson, why } oder null.
+   * why: 'stalemate' (patt gesetzt statt matt), 'missed' (Matt mit Dame/Turm/zwei Türmen nicht geschafft), 'slow' (erst nach
+   * mehr als 20 Zügen), 'pawn-draw' (König und Bauer gegen König nur remis), 'pawn-lost' (König gegen König und Bauer verloren).
+   */
+  function egAdviceFor(game) {
+    if (!EG_LESSONS.length || !game || game.status !== 'over' || !game.result) return null;
+    const res = game.result, me = game.userSide, won = res.winner === me, drawn = res.winner < 0;
+    const count = (pos) => {
+      const out = [{ q: 0, r: 0, p: 0, o: 0 }, { q: 0, r: 0, p: 0, o: 0 }];
+      for (let sq = 0; sq < 120; sq++) {
+        if (sq & 0x88) { sq += 7; continue; }
+        const pc = pos.board[sq], type = pc & 7;
+        if (!pc || type === 6) continue;
+        out[pc >> 3][type === 5 ? 'q' : type === 4 ? 'r' : type === 1 ? 'p' : 'o']++;
+      }
+      return out;
+    };
+    const bare = (c) => !c.q && !c.r && !c.p && !c.o;
+    /** Genau das Material einer Lektion? Liefert ihre Kennung ('pawnDown': der Lernende hat nur den König). */
+    const kind = (c) => {
+      const mine = c[me], theirs = c[me ^ 1];
+      if (bare(theirs) && !mine.o && !mine.p) {
+        if (mine.q === 1 && !mine.r) return 'queen';
+        if (mine.r === 1 && !mine.q) return 'rook';
+        if (mine.r === 2 && !mine.q) return 'ladder';
+      }
+      if (bare(theirs) && mine.p === 1 && !mine.q && !mine.r && !mine.o) return 'pawn';
+      if (bare(mine) && theirs.p === 1 && !theirs.q && !theirs.r && !theirs.o) return 'pawnDown';
+      return '';
+    };
+    const seen = {}, mineMoves = {};
+    let pos;
+    try {
+      pos = new C.Position(game.start);
+      for (let i = 0; i <= game.moves.length; i++) {
+        const k = kind(count(pos));
+        if (k) { seen[k] = true; if (pos.side === me && i < game.moves.length) mineMoves[k] = (mineMoves[k] || 0) + 1; }
+        if (i === game.moves.length) break;
+        const m = pos.moveFromUci(game.moves[i]);
+        if (!m) return null;
+        pos.make(m);
+      }
+    } catch (err) { return null; }
+    const end = count(pos);
+    // patt gesetzt, obwohl der Gegner nur noch den König hatte
+    if (res.type === 'patt' && pos.side !== me && bare(end[me ^ 1]) && (end[me].q || end[me].r)) {
+      return { lesson: end[me].q ? 'queen' : end[me].r >= 2 ? 'ladder' : 'rook', why: 'stalemate' };
+    }
+    for (const k of ['queen', 'rook', 'ladder']) {
+      if (seen[k] && !won) return { lesson: k, why: 'missed' };
+      if (seen[k] && (mineMoves[k] || 0) > EG_SLOW_MATE) return { lesson: k, why: 'slow' };
+    }
+    if (seen.pawn && drawn) return { lesson: 'pawn', why: 'pawn-draw' };
+    if (seen.pawnDown && !won && !drawn) return { lesson: 'draw', why: 'pawn-lost' };
+    return null;
+  }
+
+  /** Hinweis in der Karte „Partie beendet“: die passende Lektion zum Endspiel dieser Partie – oder nichts. */
+  function egAdviceBlock() {
+    if (T || !G || G.status !== 'over') return null;
+    // einmal je Partiestand ausrechnen: Die Karte wird oft neu gezeichnet
+    if (!G.egAdvice || G.egAdvice.n !== G.moves.length) G.egAdvice = { n: G.moves.length, v: egAdviceFor(G) };
+    const a = G.egAdvice.v, lesson = a && egLesson(a.lesson);
+    if (!lesson) return null;
+    const what = {
+      queen: t('Das Matt mit der Dame', 'Checkmating with the queen'), rook: t('Das Matt mit dem Turm', 'Checkmating with the rook'),
+      ladder: t('Das Treppenmatt mit zwei Türmen', 'The ladder mate with two rooks'),
+      pawn: t('Wie du den Bauern sicher zur Dame führst,', 'How to queen the pawn safely'), draw: t('Wie das geht,', 'How that works'),
+    }[lesson.id];
+    const lead = {
+      stalemate: t('Patt statt Matt – das passiert vielen.', 'Stalemate instead of checkmate – that happens to many players.'),
+      missed: t('Gegen den blanken König lässt sich das Matt erzwingen.', 'Against a lone king, checkmate can be forced.'),
+      slow: t('Gewonnen – aber das Matt hat lange gedauert.', 'You won – but the checkmate took a long time.'),
+      'pawn-draw': t('König und Bauer gegen König: Das lässt sich oft gewinnen.', 'King and pawn against king: that can often be won.'),
+      'pawn-lost': t('König gegen König und Bauer: Das lässt sich oft noch remis halten.', 'King against king and pawn: that can often still be drawn.'),
+    }[a.why];
+    return h('div', { class: 'advice', id: 'endgameAdvice', 'data-lesson': lesson.id, 'data-why': a.why },
+      h('div', { class: 'kicker kicker-coach', text: t('Tipp für das Endspiel', 'A tip for the endgame') }),
+      h('p', { text: lead + ' ' + t(`${what} kannst du unter Training → ${egName()} üben.`, `${what} is something you can practice under Training → ${egName()}.`) }),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn btn-small', id: 'endgameAdviceOpen', text: t(`Lektion öffnen: ${egSay(lesson.title)}`, `Open the lesson: ${egSay(lesson.title)}`), onclick: () => startEndgame(lesson.id) })));
+  }
+
   // ---------- Training-Reiter ----------
 
   let trainOp = null;
@@ -3786,6 +4564,7 @@
         : T.kind === 'study' ? t(`Du siehst dir gerade an: ${G.opening.name}.`, `You are looking at: ${G.opening.name}.`)
           : T.kind === 'trap' ? t('Du bist im Fallen-Training.', 'You are in trap training.')
           : T.kind === 'import' ? t('Du siehst dir eine eingelesene Partie an.', 'You are looking at an imported game.')
+          : T.kind === 'endgame' ? t(`Du übst gerade: ${egName()} – ${egTitle(T.lesson)}.`, `You are practicing: ${egName()} – ${egTitle(T.lesson)}.`)
           : t(`Du übst gerade: ${G.opening.name}.`, `You are practicing: ${G.opening.name}.`);
       panel.appendChild(h('section', { class: 'card' },
         h('div', { class: 'kicker kicker-coach', text: t('Training läuft', 'Training in progress') }),
@@ -3866,7 +4645,11 @@
     }
     panel.appendChild(bankCard);
 
-    // 5. Fortschritt
+    // 5. Endspiel-Grundlagen (unabhängig von der gewählten Eröffnung)
+    const egCardEl = egSection();
+    if (egCardEl) panel.appendChild(egCardEl);
+
+    // 6. Fortschritt
     const st = SC.Profile.stats(P);
     const prog = h('section', { class: 'card', id: 'progressCard' }, h('div', { class: 'kicker', text: t('Fortschritt', 'Progress') }));
     if (!st.n) {
@@ -3978,6 +4761,8 @@
     }
     // eine Frage, die in einem anderen Reiter eingetroffen ist, jetzt in den sichtbaren Bereich holen
     if (name === 'Coach' && G && G.quiz && G.quiz.fresh) renderCoach();
+    // im Reiter „Training“ stehen die Endspiel-Lektionen: Ihre Tabellen entstehen jetzt im Hintergrund, nicht schon beim Start
+    if (name === 'Train') egWarm();
   }
 
   function layout() {
@@ -4180,7 +4965,8 @@
     for (const g of [G, T && T.stash]) {
       if (!g) continue;
       // der Rückblick einer eingelesenen Partie wird aus den aufbewahrten Berechnungen ganz neu gebaut
-      try { if (g.imported) relocalizeImport(); else relocalizeGame(g, std || new Set()); } catch (err) { /* im Zweifel bleiben einzelne Texte in der alten Sprache */ }
+      // eine Endspiel-Aufgabe merkt nur Züge und Textpaare: Dort folgt allein die Notation der Sprache
+      try { if (g.imported) relocalizeImport(); else if (g.endgame) relocalizeEndgame(g); else relocalizeGame(g, std || new Set()); } catch (err) { /* im Zweifel bleiben einzelne Texte in der alten Sprache */ }
     }
   }
 
@@ -4501,6 +5287,8 @@
           'For every opening there are typical traps as exercises. Sometimes you are to avoid a tempting move – if you play it anyway, the board shows the refutation – and sometimes you are to punish a mistake of your opponent. Only what works without a wrong attempt and without a hint counts as solved “on the first try”. If you fall for one of these traps in a game, the coach says so after the move and brings it back in training.')),
         h('li', null, h('b', { text: t('Aus Fehlern lernen: ', 'Learn from mistakes: ') }), t('Fehler und grobe Fehler aus deinen Partien werden gesammelt. Im Fehlertraining bekommst du die Stellung noch einmal und suchst den besseren Zug. Gelöste Aufgaben kommen nach einem, vier und zwölf Tagen wieder; nach vier richtigen Lösungen in Folge gelten sie als gelernt.',
           'Mistakes and blunders from your games are collected. In mistake training you get the position once more and look for the better move. Solved exercises come back after one, four and twelve days; after four correct solutions in a row they count as learned.')),
+        h('li', { id: 'helpEndgames' }, h('b', { text: t('Endspiel-Grundlagen: ', 'Endgame basics: ') }), t(`${EG_LESSONS.length} Lektionen mit je fünf Aufgaben, unabhängig von der Eröffnung: ${EG_LESSONS.map((l) => egSay(l.title)).join(', ')}. Du ziehst auf dem Brett, und der Coach beurteilt jeden Zug mit exaktem Endspielwissen. „Tipp“ hilft in drei Stufen: Idee, Figur, Zug. „Zug zurück“ nimmt deinen letzten Zug zurück; zurückgenommene Züge zählen in der Wertung mit.`,
+          `${EG_LESSONS.length} lessons with five exercises each, independent of the opening: ${EG_LESSONS.map((l) => egSay(l.title)).join(', ')}. You move on the board, and the coach judges every move with exact endgame knowledge. “Hint” helps in three steps: idea, piece, move. “Take back” takes back your last move; moves taken back count toward the score.`)),
         h('li', null, h('b', { text: t('Eigene Partien einlesen: ', 'Importing your own games: ') }), t('Hast du anderswo gespielt, etwa auf Chess.com, auf Lichess oder am Brett? Unter „Eigene Partie einlesen“ (Reiter „Partie“ und „Training“) fügst du die Notation (PGN) ein oder öffnest die Datei. Der Coach rechnet die Partie durch und bespricht sie wie eine Partie aus dieser App; die Fehler kannst du ins Fehlertraining übernehmen. Eingelesene Partien zählen nicht für Lernpfad und Bilanz.',
           'Did you play somewhere else, for example on Chess.com, on Lichess or over the board? Under “Import a game of your own” (“Game” and “Training” tabs) you paste the notation (PGN) or open the file. The coach calculates the game and reviews it like a game from this app; you can add the mistakes to mistake training. Imported games do not count toward the learning path or your record.')),
         h('li', null, h('b', { text: t('Fortschritt: ', 'Progress: ') }), t('Bilanz, Genauigkeit und Buchtiefe je Eröffnung. Alles bleibt auf diesem Gerät gespeichert.', 'Record, accuracy and book depth for each opening. Everything stays stored on this device.')),
@@ -4684,6 +5472,7 @@
         item('loyalty', t('Eröffnungstreue des Computers', 'How closely the computer follows theory'), LOYALTY[rec.loyalty], ''),
         item('predict', t('Vorausdenken', 'Thinking ahead'), PREDICT[setup.predict].name, PREDICT[setup.predict].desc)),
       pathIntro(rec.openingId),
+      rec.tip ? h('p', { class: 'help', id: 'welcomeTip', text: loc(rec.tip) }) : null,
       h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'btn btn-small', id: 'welcomeBack', text: t('Antworten ändern', 'Change answers'), onclick: () => { w.step = 'ask'; drawWelcome(); $('welcomeNext').focus(); } })),
     ], [
@@ -4711,6 +5500,7 @@
     else if (name === 'strategy') selectTab('Plan');
     else if (name === 'training') selectTab('Train');
     else if (name === 'import') openImport();
+    else if (name === 'endgames') showEndgames();
   }
 
   function start(data) {
@@ -4772,6 +5562,8 @@
     P = SC.Profile.sanitize(stored && stored.profile);
     // Einträge zu Fallen, die es in dieser Fassung nicht (mehr) gibt, fallen weg
     if (TRAPS.length) SC.Profile.pruneTraps(P, TRAPS.map((x) => x.id));
+    // Endspiel-Grundlagen: nur bekannte Lektionen, Zahlen in den Grenzen der Lektion
+    if (EG) P.endgames = EG.sanitizeProgress(P.endgames);
     applyTheme(); applySplit();
     if (!stored || !stored.game || !restoreGame(stored)) newGame();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
@@ -4790,7 +5582,9 @@
     /** Liefert die eingestellte Sprache; mit Angabe ('de' | 'en') wird sie vorher gewechselt. */
     language: (lang) => { if (lang) setLanguage(lang); return I18n.lang; },
     state: () => Object.assign(snapshot(), {
-      training: T ? Object.assign({ kind: T.kind, moves: G.moves.slice(), status: G.status, state: (G.puzzle || G.drill || G.trap || {}).state || '' },
+      training: T ? Object.assign({ kind: T.kind, moves: G.moves.slice(), status: G.status, state: G.endgame ? G.endgame.stage : (G.puzzle || G.drill || G.trap || {}).state || '' },
+        // Endspiel-Lektion: Aufgabe, Stand, Tipp und Urteile
+        G.endgame ? egState() : null,
         // Fallen-Training: Kennung der Aufgabe, Stand in der Lösung, Runde
         G.trap ? { trap: G.trap.item.id, step: G.trap.step, queue: T.queue.slice(), idx: T.idx, preview: G.preview ? G.preview.idx : -1 } : null,
         // Rückblick einer eingelesenen Partie: Seite, Eröffnung, Ausgang, Urteile und Fehler für das Fehlertraining

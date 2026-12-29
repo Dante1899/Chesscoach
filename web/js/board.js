@@ -332,7 +332,10 @@
 
     // ---------- Pfeile und Markierungen ----------
 
-    /** arrows: [{from, to, kind}] mit kind 'plan' | 'alt' | 'danger' | 'preview'; marks: [{sq, kind}] */
+    /**
+     * arrows: [{from, to, kind}] mit kind 'plan' | 'alt' | 'danger' | 'preview'; marks: [{sq, kind}] – ein Ring ums Feld,
+     * mit kind 'zone' stattdessen das ganze Feld getönt (für Feldergruppen wie das Bauernquadrat oder Schlüsselfelder).
+     */
     setArrows(arrows, marks) {
       this.arrows = arrows || [];
       this.marks = marks || [];
@@ -344,6 +347,13 @@
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       for (const m of this.marks || []) {
         const [x, y] = this.xy(m.sq);
+        if (m.kind === 'zone') {
+          const r = document.createElementNS(SVG_NS, 'rect');
+          r.setAttribute('x', x + 0.04); r.setAttribute('y', y + 0.04); r.setAttribute('width', 0.92); r.setAttribute('height', 0.92); r.setAttribute('rx', 0.08);
+          r.setAttribute('class', 'mark-zone');
+          svg.appendChild(r);
+          continue;
+        }
         const c = document.createElementNS(SVG_NS, 'circle');
         c.setAttribute('cx', x + 0.5); c.setAttribute('cy', y + 0.5); c.setAttribute('r', 0.44);
         c.setAttribute('class', 'mark mark-' + m.kind);

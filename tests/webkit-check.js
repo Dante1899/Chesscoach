@@ -110,6 +110,32 @@ async function wd(method, path, body) {
     await click('#importCard [data-act="train-back"]');
     await sleep(600);
     check(await js("return window.SchachCoach.state().training === null && window.SchachCoach.state().game.moves.join(' ') === arguments[0]", [after.moves]), 'Unterbrochene Partie geht nach dem Rückblick weiter');
+    // Endspiel-Grundlagen: Abschnitt im Training, Lektion „Quadratregel“ (Einführung mit getöntem Quadrat), ein Zug mit Urteil
+    await click('#tabTrain');
+    check(await js("return document.querySelectorAll('#endgameList > li').length === 6"), 'Endspiel-Grundlagen: sechs Lektionen im Reiter Training');
+    await js("document.querySelector('#endgameList [data-lesson=\"square\"] button').scrollIntoView({ block: 'center', behavior: 'instant' })"); await sleep(300);
+    await click('#endgameList [data-lesson="square"] button');
+    await sleep(700);
+    const egi = await js(`var z = document.querySelector('#board .mark-zone'), r = z ? z.getBoundingClientRect() : null, q = document.querySelector('#board [data-sq="a4"]').getBoundingClientRect(), c = document.getElementById('egCard');
+      return { state: c ? c.getAttribute('data-state') : '', zones: document.querySelectorAll('#board .mark-zone').length, pieces: document.querySelectorAll('#board .piece').length,
+        zone: r ? Math.round(r.width) : 0, square: Math.round(q.width), fill: z ? getComputedStyle(z).fill : '', overflow: document.documentElement.scrollWidth > innerWidth }`);
+    check(egi.state === 'intro' && egi.zones === 25 && egi.pieces === 3 && egi.zone > egi.square * 0.8 && egi.zone <= egi.square && egi.fill !== 'none' && !egi.overflow,
+      'Lektion „Quadratregel“: Einführung, Quadrat des Bauern auf dem Brett getönt – ' + JSON.stringify(egi));
+    await js("document.querySelector('#egCard [data-act=\"eg-start\"]').scrollIntoView({ block: 'center', behavior: 'instant' })"); await sleep(300);
+    await click('#egCard [data-act="eg-start"]');
+    let egp = false; for (let k = 0; k < 120 && !egp; k++) { await sleep(250); egp = await js("var c = document.getElementById('egCard'); return !!c && c.getAttribute('data-state') === 'play'"); }
+    const egm = egp ? await js("var x = window.SchachCoach.state().training; return SC.Tablebase.probe(SC.Chess.replay(x.exercise.fen, x.moves)).best[0]") : null;
+    check(egp && /^[a-h][1-8][a-h][1-8]/.test(egm || ''), 'Aufgabe gestartet (Schwarz am Zug, Brett gedreht) – ' + egm);
+    if (egm) {
+      await click(`#board [data-sq="${egm.slice(0, 2)}"]`); await click(`#board [data-sq="${egm.slice(2, 4)}"]`);
+      let egt = null;
+      for (let k = 0; k < 80; k++) { await sleep(250); egt = await js("var x = window.SchachCoach.state().training; return { moves: x.moves.length, busy: x.busy, q: x.verdicts[0] ? x.verdicts[0].quality : '', text: (document.getElementById('egVerdict') || {}).textContent || '' }"); if (egt.moves >= 1 && !egt.busy) break; }
+      check(egt.moves >= 1 && !egt.busy && egt.q === 'best' && /Quadrat|Bauer/.test(egt.text), 'Zug aus der Endspieltabelle: Urteil und Antwort – ' + JSON.stringify(egt));
+    }
+    await js("document.querySelector('#egCard [data-act=\"train-stop\"]').scrollIntoView({ block: 'center', behavior: 'instant' })"); await sleep(300);
+    await click('#egCard [data-act="train-stop"]');
+    await sleep(600);
+    check(await js("return window.SchachCoach.state().training === null && window.SchachCoach.state().game.moves.join(' ') === arguments[0]", [after.moves]), 'Unterbrochene Partie geht nach der Endspiel-Lektion weiter');
     await wd('DELETE', S);
   } catch (e) { console.log('FAIL ' + e.message); ok = false; console.log(log.slice(-1500)); }
   drv.kill('SIGTERM');

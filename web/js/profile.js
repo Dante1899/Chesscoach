@@ -21,7 +21,11 @@
  *                  event, result ('1-0' | '0-1' | '1/2-1/2' | '*'), term (Kopfzeile Termination), side, op (Eröffnung des
  *                  Rückblicks, 'frei' = ohne Buch), acc, n, mis, bl, part (nur ein lesbarer Anfang), moves (Züge als
  *                  „e2e4 e7e5 …“, höchstens 600) }. Namen und Kopfzeilen stammen aus fremden Dateien: Sie werden gekürzt
- *                  und von Steuerzeichen befreit; die Züge prüft app.js vor dem Öffnen noch einmal mit SC.Pgn.sanitizeGame. */
+ *                  und von Steuerzeichen befreit; die Züge prüft app.js vor dem Öffnen noch einmal mit SC.Pgn.sanitizeGame.
+ *   endgames[id]   Endspiel-Grundlagen (endgames.js): done = wie viele Aufgaben der Lektion der Reihe nach gelöst sind,
+ *                  best = beste Wertung 0…100, t = zuletzt geübt. Welche Lektionen es gibt und wie viele Aufgaben sie
+ *                  haben, weiß nur endgames.js: app.js prüft das Feld beim Laden noch einmal mit
+ *                  SC.Endgames.sanitizeProgress (unbekannte Lektionen fallen dort weg). */
 (function (root) {
   'use strict';
   const SC = root.SC = root.SC || {};
@@ -43,10 +47,12 @@
   /** Eingelesene Partien: Obergrenzen für Liste, Namen, Textlängen und Züge. */
   const MAX_IMPORTS = 10, MAX_NAMES = 5, NAME_LEN = 40, HEAD_LEN = 60, MAX_IMPORT_PLIES = 600;
   const PGN_RESULTS = ['1-0', '0-1', '1/2-1/2', '*'];
+  /** Endspiel-Grundlagen: Kennung einer Lektion, Obergrenzen für Einträge und gelöste Aufgaben. */
+  const LESSON_ID = /^[a-z][a-z0-9-]{0,19}$/, MAX_LESSONS = 24, MAX_LESSON_STEPS = 20;
 
   function emptyPredict() { return { reply: { n: 0, ok: 0 }, plan: { n: 0, ok: 0 }, log: '' }; }
   function emptyImports() { return { names: [], list: [] }; }
-  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {}, predict: emptyPredict(), traps: {}, imports: emptyImports() }; }
+  function empty() { return { v: 1, games: [], bank: [], drills: {}, path: {}, predict: emptyPredict(), traps: {}, imports: emptyImports(), endgames: {} }; }
 
   const int = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : dflt);
   const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
@@ -122,6 +128,16 @@
         if (count >= MAX_TRAPS) break;
         const seen = int(e.seen, 0, MAX_COUNT, 0), ok = Math.min(seen, int(e.ok, 0, MAX_COUNT, 0));
         p.traps[id] = { seen, ok, streak: Math.min(ok, int(e.streak, 0, MAX_STREAK, 0)), t: int(e.t, 0, 1e14, 0), due: int(e.due, 0, 1e14, 0) };
+        count++;
+      }
+    }
+    if (raw.endgames && typeof raw.endgames === 'object' && !Array.isArray(raw.endgames)) {
+      let count = 0;
+      for (const id of Object.keys(raw.endgames)) {
+        const e = raw.endgames[id];
+        if (!LESSON_ID.test(id) || !e || typeof e !== 'object' || Array.isArray(e)) continue;
+        if (count >= MAX_LESSONS) break;
+        p.endgames[id] = { done: int(e.done, 0, MAX_LESSON_STEPS, 0), best: int(e.best, 0, 100, 0), t: int(e.t, 0, 1e14, 0) };
         count++;
       }
     }

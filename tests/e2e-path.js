@@ -120,7 +120,7 @@ const SETTINGS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full',
   // --- Reiter „Training“: der Pfad steht oben ---
   await p.click('#tabTrain');
   check('Training: Pfad, freies Üben, Fallen, Fehlertraining, Fortschritt – in dieser Reihenfolge',
-    (await p.$$eval('#panelTrain > section', (els) => els.map((e) => e.id).join(' '))) === 'pathCard practiceCard trapsCard bankCard progressCard');
+    (await p.$$eval('#panelTrain > section', (els) => els.map((e) => e.id).join(' '))) === 'pathCard practiceCard trapsCard bankCard endgameCard progressCard');
   check('Training: eine einzige Eröffnungswahl für den ganzen Reiter', (await p.$$('#panelTrain select')).length === 1 && (await p.$eval('#trainOpening', (e) => e.value)) === 'italienisch');
   check('Pfad: sechs Stufen, die erste ist dran, „Nebenvarianten“ wartet auf die Hauptvariante', (await shown(p)) === 'idea:next main:open loyal:open traps:open vary:open side:locked', await shown(p));
   let t = await text(p, '#pathCard');

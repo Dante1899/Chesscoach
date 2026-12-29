@@ -151,5 +151,46 @@ check('… übersteht Speichern und Laden unverändert', (() => {
   return JSON.stringify(back.imports) === JSON.stringify(q.imports) && back.imports.list[0].white === 'Krüger, Sabine' && back.imports.list[0].result === '1/2-1/2' && back.imports.list[0].part === true;
 })());
 
+// ---------- Endspiel-Grundlagen (Fortschritt je Lektion) ----------
+check('Endspiel-Grundlagen: leeres Feld im neuen Lernstand', JSON.stringify(P.empty().endgames) === '{}');
+check('… alter Lernstand ohne das Feld lädt unverändert und bekommt es leer', (() => {
+  const before = { v: 1, games: [game(1, 'w', 80)], bank: [], drills: { italienisch: { runs: 2, known: 9, total: 12, best: 75, t: T0 } } };
+  const back = P.sanitize(JSON.parse(JSON.stringify(before)));
+  return JSON.stringify(back.endgames) === '{}' && back.games.length === 1 && back.games[0].acc === 80 && back.drills.italienisch.best === 75;
+})());
+const dirtyEg = P.sanitize({ endgames: {
+  rook: { done: 3, best: 86, t: T0, extra: 'weg' }, queen: { done: 99, best: 250, t: -5 }, pawn: { done: 'viele', best: null, t: 'gestern' },
+  ladder: 'kaputt', square: null, draw: [1, 2], 'Böse Kennung!': { done: 1, best: 1, t: 1 }, '<script>': { done: 1, best: 1, t: 1 }, neu: { done: 2.4, best: 33.6, t: 1e20 },
+} });
+check('… gespeicherte Daten: Zahlen in den Grenzen, zusätzliche Felder fallen weg', JSON.stringify(dirtyEg.endgames.rook) === `{"done":3,"best":86,"t":${T0}}`
+  && dirtyEg.endgames.queen.done === 20 && dirtyEg.endgames.queen.best === 100 && dirtyEg.endgames.queen.t === 0
+  && JSON.stringify(dirtyEg.endgames.pawn) === '{"done":0,"best":0,"t":0}' && JSON.stringify(dirtyEg.endgames.neu) === '{"done":2,"best":34,"t":100000000000000}', JSON.stringify(dirtyEg.endgames));
+check('… kaputte Einträge und unzulässige Kennungen werden verworfen', Object.keys(dirtyEg.endgames).sort().join() === 'neu,pawn,queen,rook', Object.keys(dirtyEg.endgames).join());
+check('… kein Objekt → leeres Feld', ['x', [1, 2], null, 7].every((v) => JSON.stringify(P.sanitize({ endgames: v }).endgames) === '{}'));
+check('… höchstens 24 Lektionen', (() => {
+  const many = {};
+  for (let i = 0; i < 60; i++) many['lektion' + i] = { done: 1, best: 50, t: T0 };
+  return Object.keys(P.sanitize({ endgames: many }).endgames).length === 24;
+})());
+check('… „__proto__“ aus gespeicherten Daten verändert nichts', (() => {
+  const evil = P.sanitize(JSON.parse('{"endgames":{"__proto__":{"done":5},"constructor":{"done":5,"best":5,"t":5},"rook":{"__proto__":{"done":4},"best":70}}}'));
+  return ({}).done === undefined && evil.endgames.rook.done === 0 && evil.endgames.rook.best === 70 && !Object.prototype.hasOwnProperty.call(evil.endgames, '__proto__');
+})());
+check('… zusammen mit endgames.js: nur bekannte Lektionen, Aufgaben in den Grenzen der Lektion, Eintragen eines Ergebnisses', (() => {
+  global.SC = global.SC || {};
+  for (const f of ['i18n.js', 'chess.js', 'engine.js', 'tablebase.js']) require('../web/js/' + f);
+  const E = require('../web/js/endgames.js');
+  const q = P.sanitize({ endgames: { rook: { done: 3, best: 86, t: T0 }, queen: { done: 99, best: 250, t: -5 }, neu: { done: 2, best: 30, t: 1 } } });
+  q.endgames = E.sanitizeProgress(q.endgames);
+  const ex = E.start('rook', 7, { step: 3 });
+  q.endgames = E.record(q.endgames, ex, { state: 'solved', movesUsed: ex.optimal }, T0 + 5);
+  const failedRun = E.record(JSON.parse(JSON.stringify(q.endgames)), E.start('rook', 8, { step: 4 }), { state: 'failed', movesUsed: 3 }, T0 + 9);
+  const back = P.sanitize(JSON.parse(JSON.stringify(q)));
+  return Object.keys(q.endgames).sort().join() === 'queen,rook' && q.endgames.queen.done === 5 && q.endgames.queen.best === 100
+    && q.endgames.rook.done === 4 && q.endgames.rook.best === 100 && q.endgames.rook.t === T0 + 5
+    && failedRun.rook.done === 4 && failedRun.rook.t === T0 + 9
+    && JSON.stringify(back.endgames) === JSON.stringify(q.endgames);
+})());
+
 console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen.` : 'Alle Prüfungen bestanden.');
 process.exit(failed ? 1 : 0);

@@ -193,7 +193,7 @@ const TXT = {
     await p.waitForFunction(() => !document.getElementById('dlgImport').open);
     check(tag + 'Escape schließt den Dialog', (await state(p)).import === null);
     await tab(p, 'Train');
-    check(tag + 'Reiter „Training“: Abschnitte unverändert, Einstieg im Fortschritt', (await trainOrder()) === 'pathCard practiceCard trapsCard bankCard progressCard'
+    check(tag + 'Reiter „Training“: Abschnitte unverändert, Einstieg im Fortschritt', (await trainOrder()) === 'pathCard practiceCard trapsCard bankCard endgameCard progressCard'
       && (await p.$eval('#progressCard #btnImportTrain', (e) => e.textContent)) === X.entry && (await p.textContent('#importsTitle')) === X.listTitle && (await p.$('#importList')) === null, await trainOrder());
     await p.click('#btnImportTrain');
     await step(p, 'input');
@@ -379,7 +379,7 @@ const TXT = {
     // ----- Liste im Reiter „Training“ -----
     await tab(p, 'Train');
     let items = await p.$$eval('#importList li', (els) => els.map((e) => ({ name: e.querySelector('.linkbtn').textContent, label: e.querySelector('.linkbtn').getAttribute('aria-label'), meta: e.querySelector('.imp-meta').textContent })));
-    check(tag + 'Liste „Eingelesene Partien“: Namen, Datum, Genauigkeit, Eröffnung', items.length === 1 && items[0].name === X.game1 && items[0].label === X.again(X.game1) && X.listMeta.test(items[0].meta) && (await trainOrder()) === 'pathCard practiceCard trapsCard bankCard progressCard'
+    check(tag + 'Liste „Eingelesene Partien“: Namen, Datum, Genauigkeit, Eröffnung', items.length === 1 && items[0].name === X.game1 && items[0].label === X.again(X.game1) && X.listMeta.test(items[0].meta) && (await trainOrder()) === 'pathCard practiceCard trapsCard bankCard endgameCard progressCard'
       && (await p.$('#progressCard #importList')) !== null, JSON.stringify(items));
     await clean(p, 'Reiter „Training“ mit Liste ohne deutsche Texte');
 

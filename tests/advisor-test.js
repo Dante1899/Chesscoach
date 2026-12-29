@@ -157,5 +157,13 @@ check('Vorschlag ist nie mehr als ein Schritt', [1, 2, 3, 4, 5, 6].every((lv) =>
   return (!up || up.to === lv + 1) && (!down || down.to === lv - 1);
 }));
 
+// Zusatzhinweis auf die Endspiel-Grundlagen: nur für alle, die gerade erst die Regeln kennen
+check('Hinweis auf die Endspiel-Grundlagen: für Einsteiger in beiden Sprachen, sonst nicht', ['rules', 'casual', 'regular', 'club'].every((experience) => {
+  const tip = A.recommend({ experience, goal: 'openings', style: 'calm', side: 'w' }, O).tip;
+  return experience === 'rules'
+    ? !!tip && /Endspiel-Grundlagen/.test(tip.de) && /endgame basics/.test(tip.en) && /„Training“/.test(tip.de) && /“Training”/.test(tip.en)
+    : tip === null;
+}));
+
 console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen.` : 'Alle Prüfungen bestanden.');
 process.exit(failed ? 1 : 0);

@@ -185,7 +185,7 @@ const TXT = {
 
     await p.click('#tabTrain');
     check(tag + 'Training: Abschnitt „Fallen“ zwischen freiem Üben und Fehlertraining',
-      (await p.$$eval('#panelTrain > section', (els) => els.map((e) => e.id).join(' '))) === 'pathCard practiceCard trapsCard bankCard progressCard');
+      (await p.$$eval('#panelTrain > section', (els) => els.map((e) => e.id).join(' '))) === 'pathCard practiceCard trapsCard bankCard endgameCard progressCard');
     let t = await text(p, '#trapsCard');
     check(tag + 'Training: Stand der Fallen dieser Eröffnung, nichts fällig', X.info(4, 0).test(t) && X.noneDue.test(t) && (await p.$eval('#btnTraps', (e) => e.textContent)) === X.start
       && (await p.$eval('#btnTrapsDue', (e) => e.disabled && e.textContent)) === X.dueBtn && (await p.$eval('#trapsCard', (e) => e.dataset.total + '/' + e.dataset.solved + '/' + e.dataset.due)) === '4/0/0', t);
