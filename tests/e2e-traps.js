@@ -122,6 +122,18 @@ const TXT = {
     const next = e.querySelector('[data-act="path-next"]');
     return { text: e.querySelector('p').textContent, done: +e.dataset.done, total: +e.dataset.total, fresh: e.classList.contains('path-hint-done'), next: next ? next.textContent : '' };
   }, where);
+  /**
+   * Ob ein Zug außerhalb der Falle „auch gut“ ist, rechnet der Coach nach – und Stockfish urteilt über den Testzug d3
+   * strenger („ungenau“) als der eigene Rechenkern. Vor diesen Schritten wird deshalb auf den eigenen umgestellt, damit
+   * der Weg „auch gut“ sicher geprüft wird; alles andere in dieser Datei läuft mit der Grundeinstellung (Stockfish).
+   */
+  const analysis = async (p, mode) => {
+    await p.click('#btnSettings');
+    await p.waitForSelector('#setAnalysis');
+    await p.selectOption('#setAnalysis', mode);
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+  };
   const trapState = (p, st, id) => p.waitForSelector(`#trapCard${id ? `[data-trap="${id}"]` : ''}[data-state="${st}"]`, { timeout: 30000 });
   const asking = (p) => p.waitForFunction(() => { const x = window.SchachCoach.state().training; return x && x.kind === 'trap' && x.state === 'ask' && x.status === 'user'; }, null, { timeout: 15000 });
   /** Löst die laufende Aufgabe auf Anhieb – mit den Zügen aus der Sammlung; `safe`: welcher der richtigen Züge (nur „nicht hereinfallen“). */
@@ -279,6 +291,7 @@ const TXT = {
       check(tag + '… danach steht wieder die gelöste Stellung da', (await state(p)).training.preview === -1 && X.whiteKnight.test(await sqLabel(p, 'd4')) && (await card(p)).state === 'solved');
     } else {
       // ein dritter Zug: Der Coach rechnet nach – erst ein anderer Fehler, dann ein anderer guter Zug
+      await analysis(p, 'own');
       await mv(p, 'd1', 'e2');
       await trapState(p, 'wrong');
       s = await state(p);
@@ -433,6 +446,7 @@ const TXT = {
     // --- Lernpfad: drei Fallen auf Anhieb → Stufe „Fallen kennen“ ---
     await p.click('#tabTrain');
     check(tag + 'Lernpfad vor der dritten Falle: Stufe offen', (await p.$eval('#pathList [data-stage="traps"]', (e) => e.dataset.state)) === 'open' && X.info(4, 1).test(await text(p, '#trapsCard')));
+    if (lang === 'de') await analysis(p, 'own'); // siehe analysis(): d3 gilt nur dem eigenen Rechenkern als „auch gut“
     await p.click('#btnTraps');
     await trapState(p, 'ask', IT[0]);
     if (lang === 'de') {

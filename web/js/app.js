@@ -137,7 +137,7 @@
   /** Deutscher Name als sprachunabhängige Kennung (die Einträge der Bücher tragen ihn als nameDe). */
   const nameKey = (o) => o.nameDe || o.name;
 
-  const DEFAULTS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'off', theme: 'auto', arrows: true, evalbar: true, sound: true, split: 57 };
+  const DEFAULTS = { side: 'w', openingId: 'italienisch', level: 2, coach: 'full', loyalty: 'high', predict: 'off', theme: 'auto', arrows: true, evalbar: true, sound: true, split: 57, analysis: 'auto' };
   /**
    * Grundeinstellungen; die Sprache richtet sich nach dem Gerät, solange keine gewählt wurde.
    * Einstieg: `onboarded` (Begrüßung wurde gezeigt), `about` (Antworten auf die vier Fragen oder null),
@@ -236,6 +236,47 @@
   }
   let oppEngine = null, coachEngine = null;
 
+  // ---------- Analyse: Stockfish oder eigener Rechenkern ----------
+
+  /** 'auto': Stockfish rechnet die Urteile des Coachs, wo es läuft; 'own': immer der eigene Rechenkern. */
+  const ANALYSIS_MODES = ['auto', 'own'];
+
+  /** Der Rechenkern des Coachs. Mit Stockfish-Anbindung eine Weiche, die bei jedem Ausfall auf den eigenen zurückfällt. */
+  function makeCoachEngine() {
+    const own = new EngineClient();
+    if (!SC.SfClient) return own;
+    try {
+      return SC.SfClient.route(own, { enabled: S.analysis !== 'own', onReady: analysisChanged, onUnavailable: analysisChanged });
+    } catch (err) { return own; }
+  }
+
+  /** 'off' | 'starting' | 'stockfish' | 'unavailable' – was gerade für den Coach rechnet. */
+  function analysisStatus() {
+    if (S.analysis === 'own') return 'off';
+    return (coachEngine && coachEngine.status) || 'unavailable';
+  }
+
+  function analysisStatusText() {
+    const st = analysisStatus();
+    if (st === 'stockfish') return t('Stockfish läuft und rechnet die Urteile und Empfehlungen des Coachs.', 'Stockfish is running and calculates the coach’s verdicts and recommendations.');
+    if (st === 'starting') return t('Stockfish wird gestartet …', 'Stockfish is starting…');
+    if (st === 'off') return t('Der eigene Rechenkern rechnet die Urteile des Coachs. Er ist schwächer als Stockfish und übersieht eher ruhige Stellungsfehler.', 'The built-in engine calculates the coach’s verdicts. It is weaker than Stockfish and more likely to miss quiet positional mistakes.');
+    return t('Stockfish läuft auf diesem Gerät nicht (dafür ist eine neuere Systemversion nötig). Der Coach rechnet mit dem eigenen Rechenkern weiter.', 'Stockfish does not run on this device (it needs a newer system version). The coach continues with the built-in engine.');
+  }
+
+  /** Stockfish ist bereit geworden oder ausgefallen: Anzeige in den Einstellungen nachführen, falls offen. */
+  function analysisChanged() {
+    const el = document.getElementById('analysisStatus');
+    if (el) { el.textContent = analysisStatusText(); el.dataset.status = analysisStatus(); }
+  }
+
+  function setAnalysis(mode) {
+    if (!ANALYSIS_MODES.includes(mode) || mode === S.analysis) return;
+    S.analysis = mode;
+    if (coachEngine && coachEngine.setEnabled) coachEngine.setEnabled(mode !== 'own');
+    analysisChanged();
+  }
+
   // ---------- Speichern ----------
 
   function snapshot() {
@@ -276,6 +317,7 @@
     if (typeof raw.arrows === 'boolean') s.arrows = raw.arrows;
     if (typeof raw.evalbar === 'boolean') s.evalbar = raw.evalbar;
     if (typeof raw.sound === 'boolean') s.sound = raw.sound;
+    if (ANALYSIS_MODES.includes(raw.analysis)) s.analysis = raw.analysis;
     if (typeof raw.split === 'number' && raw.split >= 35 && raw.split <= 72) s.split = raw.split;
     // Spielstände aus der Zeit vor der Begrüßung kennen das Feld nicht: Wer schon Einstellungen hat, wird nicht gefragt
     s.onboarded = raw.onboarded !== false;
@@ -5178,6 +5220,14 @@
         h('label', { class: 'check', for: 'setSound' },
           h('input', { type: 'checkbox', id: 'setSound', checked: S.sound, onchange: (e) => { S.sound = e.target.checked; save(); if (S.sound) sound('move'); } }),
           t('Leise Töne bei Zügen und im Training', 'Quiet sounds for moves and in training'))),
+      h('div', { class: 'h3', text: t('Analyse', 'Analysis') }),
+      h('div', { class: 'field' },
+        h('label', { class: 'legend', for: 'setAnalysis', text: t('Wer rechnet für den Coach?', 'Who calculates for the coach?') }),
+        h('select', { class: 'select', id: 'setAnalysis', value: S.analysis, 'aria-describedby': 'analysisStatus', onchange: (e) => { setAnalysis(e.target.value); save(); } },
+          h('option', { value: 'auto', selected: S.analysis === 'auto', text: t('Stockfish (empfohlen)', 'Stockfish (recommended)') }),
+          h('option', { value: 'own', selected: S.analysis === 'own', text: t('Eigener Rechenkern', 'Built-in engine') })),
+        h('p', { class: 'help', id: 'analysisStatus', role: 'status', 'data-status': analysisStatus(), text: analysisStatusText() }),
+        h('p', { class: 'help', text: t('Der Computergegner spielt immer mit dem eigenen Rechenkern; seine Stärke stellst du unter „Neue Partie“ ein.', 'The computer opponent always plays with the built-in engine; you set its strength under “New game”.') })),
       h('div', { class: 'h3', text: t('Empfehlung für dich', 'A recommendation for you') }),
       h('p', { class: 'help', id: 'aboutSummary', text: S.about
         ? t('Deine Angaben: ', 'Your answers: ') + Advisor.QUESTIONS.map((q) => loc(q.options.find((o) => o.id === S.about[q.id]).label)).join(' · ')
@@ -5202,13 +5252,15 @@
             try { localStorage.removeItem(STORE_KEY); } catch (err) { /* nichts gespeichert */ }
             // die Sprache bleibt, wie sie gerade ist: sonst stünde die Oberfläche plötzlich in einer anderen
             S = Object.assign(defaults(), { lang: S.lang });
+            if (coachEngine && coachEngine.setEnabled) coachEngine.setEnabled(S.analysis !== 'own');
             P = SC.Profile.empty();
             applyTheme(); applySplit(); newGame();
             openWelcome({ first: true }); // alles ist wie beim ersten Start – auch die Begrüßung
           },
         })),
       h('div', { class: 'h3', text: t('Über Schachcoach', 'About Schachcoach') }),
-      h('p', { class: 'help', text: t('Version 1.0. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.0. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
+      h('p', { class: 'help', text: t('Version 1.3. Figuren: „Chessnut“ von Alexis Luengas (Apache-Lizenz 2.0). Schriften: Bricolage Grotesque und Literata (SIL Open Font License 1.1).', 'Version 1.3. Pieces: “Chessnut” by Alexis Luengas (Apache License 2.0). Fonts: Bricolage Grotesque and Literata (SIL Open Font License 1.1).') }),
+      h('p', { class: 'help', id: 'aboutStockfish', text: t('Analyse: Stockfish 19 Lite, ein eigenständiges, freies Schachprogramm (GNU General Public License 3). Es liegt unverändert bei; Lizenztext und Fundstelle des Quelltexts stehen im Ordner „stockfish“ der App und in der Datei README.', 'Analysis: Stockfish 19 Lite, an independent, free chess program (GNU General Public License 3). It is included unmodified; the license text and the location of its source code are in the app’s “stockfish” folder and in the README file.') }),
     ];
     dialogShell(d, 'settingsTitle', t('Einstellungen', 'Settings'), body, [
       h('button', { type: 'submit', class: 'btn btn-primary', text: t('Fertig', 'Done') }),
@@ -5518,7 +5570,7 @@
       onMove: onBoardMove,
     });
     oppEngine = new EngineClient();
-    coachEngine = new EngineClient();
+    coachEngine = makeCoachEngine();
 
     $('btnSettings').appendChild(icon('gear'));
     $('btnHelp').appendChild(icon('help'));
@@ -5592,6 +5644,10 @@
           evals: Object.keys(G.evals).length, mistakes: (G.mistakes || []).length, taken: !!(T.imp && T.imp.taken), lang: G.lang } : null) : null,
       /** der Dialog „Eigene Partie einlesen“ (Schritt, Fortschritt der Analyse) oder null */
       import: IMP ? { step: IMP.step, done: IMP.done, total: IMP.total, depth: IMP.depth, side: IMP.side, opening: IMP.opening, games: IMP.games.length } : null,
+      /** Analyse des Coachs: Einstellung und was gerade rechnet */
+      analysis: { setting: S.analysis, status: analysisStatus(), engine: (coachEngine && coachEngine.engine) || 'own',
+        /** je analysierter Stellung der laufenden Partie, wer gerechnet hat */
+        by: G ? Object.keys(G.an).reduce((o, k) => { if (G.an[k]) o[k] = G.an[k].engine || 'own'; return o; }, {}) : {} },
       /** die offene Frage des „Vorausdenkens“ (Art und Zustand) oder null */
       quiz: G && G.quiz ? { kind: G.quiz.kind, state: G.quiz.state } : null,
     }),

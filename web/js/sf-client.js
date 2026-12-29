@@ -358,10 +358,11 @@
 
     // ---------- Aufträge ----------
 
-    request(cmd, args) {
+    /** `owner`: optionaler Name des Auftraggebers – seine Aufträge lassen sich mit cancelOwner() gezielt abbrechen. */
+    request(cmd, args, owner) {
       return new Promise((resolve, reject) => {
         if (this.state === 'dead') { reject(unavailable(this.reason)); return; }
-        this.queue.push({ cmd, args: args || {}, resolve, reject, cancelled: false });
+        this.queue.push({ cmd, args: args || {}, resolve, reject, cancelled: false, owner: owner || '' });
         this._next();
       });
     }
@@ -372,6 +373,19 @@
       this.queue = [];
       for (const j of jobs) { if (!j.cancelled) { j.cancelled = true; j.reject(new Error(CANCELLED)); } }
       this._stop();
+    }
+
+    /**
+     * Bricht nur die Aufträge eines Auftraggebers ab. Aufträge anderer bleiben in der Warteschlange; gehört die
+     * laufende Suche dem Auftraggeber, wird sie angehalten und ihr Ergebnis verworfen.
+     */
+    cancelOwner(owner) {
+      const mine = (j) => j.owner === owner;
+      const drop = this.queue.filter(mine);
+      this.queue = this.queue.filter((j) => !mine(j));
+      const running = this.job && mine(this.job) && !this.job.cancelled ? this.job : null;
+      for (const j of drop.concat(running ? [running] : [])) { j.cancelled = true; j.reject(new Error(CANCELLED)); }
+      if (running) this._stop();
     }
 
     _next() {
@@ -504,17 +518,31 @@
       const by = new Map();
       const keyOf = (a) => ((a && a.start) || '') + '|' + ((a && a.moves) || []).join(' ');
       const note = (key, who) => { by.delete(key); by.set(key, who); if (by.size > 64) by.delete(by.keys().next().value); };
-      let sf = null;
+      let sf = null, enabled = opts.enabled !== false;
+      const start = () => {
+        const client = SfClient.create(Object.assign({}, opts, {
+          onReady: (c) => { if (router.sf !== c) return; sf = c; if (opts.onReady) opts.onReady(c); },
+          onUnavailable: (reason, c) => { if (router.sf !== c) return; sf = null; if (opts.onUnavailable) opts.onUnavailable(reason, c); },
+        }));
+        router.sf = client;
+      };
       const router = {
         sf: null,
         get engine() { return sf ? 'stockfish' : 'own'; },
-        request(cmd, args) {
+        get enabled() { return enabled; },
+        /** Zustand für die Anzeige: 'off' | 'starting' | 'stockfish' | 'unavailable'. */
+        get status() {
+          if (!enabled) return 'off';
+          if (sf) return 'stockfish';
+          return router.sf && router.sf.state === 'starting' ? 'starting' : 'unavailable';
+        },
+        request(cmd, args, owner) {
           const key = keyOf(args);
-          const useOwn = () => { if (cmd === 'analyze') note(key, 'own'); return own.request(cmd, args); };
+          const useOwn = () => { if (cmd === 'analyze') note(key, 'own'); return own.request(cmd, args, owner); };
           if (!sf || (cmd !== 'analyze' && cmd !== 'evalMove')) return useOwn();
           if (cmd === 'evalMove' && by.get(key) === 'own') return useOwn();
           if (cmd === 'analyze') note(key, 'stockfish');
-          return sf.request(cmd, args).catch((err) => {
+          return sf.request(cmd, args, owner).catch((err) => {
             if (err && err.sfUnavailable) return useOwn();
             throw err;
           });
@@ -523,12 +551,24 @@
           own.cancel();
           if (sf) sf.cancel();
         },
-        dispose() { if (router.sf) router.sf.dispose(); sf = null; },
+        cancelOwner(owner) {
+          if (own.cancelOwner) own.cancelOwner(owner);
+          if (sf) sf.cancelOwner(owner);
+        },
+        /**
+         * Schaltet Stockfish ab oder wieder ein (Einstellung des Nutzers). Beim Abschalten gehen laufende
+         * Aufträge ohne Unterbrechung an den eigenen Rechenkern über; beim Einschalten startet das Programm neu.
+         */
+        setEnabled(on) {
+          on = !!on;
+          if (on === enabled) return;
+          enabled = on;
+          if (!on) { const old = router.sf; sf = null; router.sf = null; if (old) old.dispose(); }
+          else start();
+        },
+        dispose() { const old = router.sf; sf = null; router.sf = null; enabled = false; if (old) old.dispose(); },
       };
-      router.sf = SfClient.create(Object.assign({}, opts, {
-        onReady: (c) => { sf = c; if (opts.onReady) opts.onReady(c); },
-        onUnavailable: (reason, c) => { sf = null; if (opts.onUnavailable) opts.onUnavailable(reason, c); },
-      }));
+      if (enabled) start();
       return router;
     }
   }

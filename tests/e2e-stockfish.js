@@ -395,6 +395,67 @@ async function main() {
     check('Ohne den Dateityp application/wasm meldet die Anbindung „nicht verfügbar“', r.events.join() === 'unavailable:timeout' && r.engine === 'own', r.events.join());
     check('Der Coach bekommt seine Analysen dann weiter vom eigenen Rechenkern', r.early.length === 0 && r.late.length === 0 && r.ev && !r.tagged);
     await p.close();
+
+    // --- 12. In der App: Stockfish rechnet für den Coach, lässt sich abschalten, und ohne es läuft alles weiter ---
+    const app = async (base, errs) => {
+      const ctx = await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 820 } });
+      const page = await ctx.newPage();
+      page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+      page.on('pageerror', (e) => errs.push('Seitenfehler: ' + e.message));
+      await page.goto(base.replace('sf-harness.html', 'index.html'));
+      await page.evaluate(() => { localStorage.setItem('schachcoach.v1', JSON.stringify({ v: 1, settings: { lang: 'de', openingId: 'frei', onboarded: true } })); });
+      await page.reload();
+      await page.waitForFunction(() => window.SchachCoach && window.SchachCoach.state().game);
+      return page;
+    };
+    const st = (page) => page.evaluate(() => window.SchachCoach.state());
+    const move = async (page, from, to) => { await page.click(`[data-sq="${from}"]`); await page.click(`[data-sq="${to}"]`); };
+    const appErrors = [];
+    p = await app(eng.url, appErrors);
+    await p.waitForFunction(() => window.SchachCoach.state().analysis.status === 'stockfish', null, { timeout: 15000 });
+    let s0 = await st(p);
+    check('App: Stockfish ist bereit und als Rechenkern des Coachs gemeldet', s0.analysis.setting === 'auto' && s0.analysis.engine === 'stockfish');
+    await move(p, 'a2', 'a3');
+    await p.waitForFunction(() => { const s = window.SchachCoach.state(); return s.game.moves.length >= 2 && s.game.fb[0] && s.game.fb[0].lang && s.analysis.by[2]; }, null, { timeout: 30000 });
+    s0 = await st(p);
+    check('App: Das Urteil über den Zug liegt vor; die neue Stellung analysiert Stockfish', s0.analysis.by[2] === 'stockfish' && !!s0.game.fb[0].quality, JSON.stringify(s0.analysis.by) + ' ' + s0.game.fb[0].quality);
+    await p.click('#btnSettings');
+    await p.waitForSelector('#setAnalysis');
+    check('App: Einstellungen zeigen „Stockfish läuft“ und den Lizenzhinweis', (await p.getAttribute('#analysisStatus', 'data-status')) === 'stockfish' && /Stockfish läuft/.test(await p.textContent('#analysisStatus')) && /General Public License/.test(await p.textContent('#aboutStockfish')));
+    await p.selectOption('#setAnalysis', 'own');
+    s0 = await st(p);
+    check('App: Abschalten wirkt sofort', s0.analysis.setting === 'own' && s0.analysis.status === 'off' && s0.analysis.engine === 'own' && (await p.getAttribute('#analysisStatus', 'data-status')) === 'off' && /eigene Rechenkern/.test(await p.textContent('#analysisStatus')));
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('#dlgSettings[open]'));
+    await move(p, 'h2', 'h3');
+    await p.waitForFunction(() => { const s = window.SchachCoach.state(); return s.game.moves.length >= 4 && s.game.fb[2] && s.game.fb[2].lang && s.analysis.by[4]; }, null, { timeout: 30000 });
+    s0 = await st(p);
+    check('App: danach rechnet der eigene Rechenkern', s0.analysis.by[4] === 'own' && !!s0.game.fb[2].quality, JSON.stringify(s0.analysis.by));
+    await p.reload();
+    await p.waitForFunction(() => window.SchachCoach && window.SchachCoach.state().game);
+    await p.waitForTimeout(1500);
+    s0 = await st(p);
+    check('App: die Wahl bleibt nach dem Neuladen erhalten, Stockfish wird nicht gestartet', s0.analysis.setting === 'own' && s0.analysis.status === 'off' && s0.game.moves.length >= 4);
+    await p.click('#btnSettings');
+    await p.waitForSelector('#setAnalysis');
+    await p.selectOption('#setAnalysis', 'auto');
+    await p.waitForFunction(() => document.querySelector('#analysisStatus').dataset.status === 'stockfish', null, { timeout: 15000 });
+    check('App: Wieder einschalten startet Stockfish, die Anzeige folgt von selbst', (await st(p)).analysis.engine === 'stockfish' && /Stockfish läuft/.test(await p.textContent('#analysisStatus')));
+    check('App: keine Fehler in der Konsole', appErrors.length === 0, appErrors.join(' | ').slice(0, 300));
+    await p.context().close();
+
+    const lateErrors = [];
+    p = await app(heute.url, lateErrors);
+    check('App ohne lauffähiges Stockfish: zunächst „wird gestartet“', (await st(p)).analysis.status === 'starting');
+    await move(p, 'a2', 'a3');
+    await p.waitForFunction(() => { const s = window.SchachCoach.state(); return s.game.moves.length >= 2 && s.game.fb[0] && s.game.fb[0].lang && s.analysis.by[2]; }, null, { timeout: 30000 });
+    await p.waitForFunction(() => window.SchachCoach.state().analysis.status === 'unavailable', null, { timeout: 15000 });
+    s0 = await st(p);
+    check('App ohne lauffähiges Stockfish: der Coach urteilt mit dem eigenen Rechenkern, die Partie läuft', s0.analysis.by[2] === 'own' && s0.analysis.engine === 'own' && !!s0.game.fb[0].quality);
+    await p.click('#btnSettings');
+    await p.waitForSelector('#analysisStatus');
+    check('App ohne lauffähiges Stockfish: die Einstellungen sagen es', (await p.getAttribute('#analysisStatus', 'data-status')) === 'unavailable' && /läuft auf diesem Gerät nicht/.test(await p.textContent('#analysisStatus')));
+    await p.context().close();
   } catch (err) {
     failed++;
     console.log('FAIL Abbruch: ' + (err && err.message ? err.message : err));

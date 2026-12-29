@@ -261,6 +261,49 @@ const goes = (f) => f.sent.filter((l) => l.startsWith('go'));
   check('Weiche: Fällt Stockfish mitten im Auftrag aus, beantwortet ihn der eigene Rechenkern', !inFlight.engine && inFlight.lines.length === 1 && own.calls[own.calls.length - 1] === 'analyze:g1f3');
   router2.dispose();
 
+  // --- 10. Auftraggeber gezielt abbrechen, Stockfish ab- und einschalten ---
+  f = fake({ onGo: (go, c) => { c.info(10, 1, 'cp 1', 'e2e4 e7e5'); } });
+  ({ c } = await client(f));
+  const o1 = settle(c.request('analyze', A([], { multipv: 1, threat: false, timeMs: 5000 }), 'import'));
+  const o2 = settle(c.request('analyze', A(['d2d4'], { multipv: 1, threat: false, timeMs: 30 })));
+  const o3 = settle(c.request('analyze', A(['c2c4'], { multipv: 1, threat: false }), 'import'));
+  await sleep(30);
+  c.cancelOwner('import');
+  const [b1, b2, b3] = [await o1, await o2, await o3];
+  check('cancelOwner bricht nur die Aufträge des Auftraggebers ab (laufend und wartend); fremde werden beantwortet',
+    !b1.ok && b1.msg === 'abgebrochen' && !b3.ok && b3.msg === 'abgebrochen' && b2.ok && b2.v.engine === 'stockfish' && f.sent.includes('stop'), JSON.stringify([b1, b2.ok, b3]));
+  c.cancelOwner('niemand');
+  const o4 = await settle(c.request('analyze', A(['g1f3'], { multipv: 1, threat: false, timeMs: 30 }), 'import'));
+  check('… danach arbeitet die Anbindung normal weiter', o4.ok && o4.v.engine === 'stockfish');
+  c.dispose();
+
+  const own3 = { calls: [], owners: [], dropped: [], request(cmd, a, owner) { this.calls.push(cmd + ':' + (a.moves || []).join(' ')); this.owners.push(owner || ''); return Promise.resolve({ lines: [{ move: 'e2e4', score: 1, raw: 1, depth: 8, pv: ['e2e4'] }], threat: null, static: 0, depth: 8 }); }, cancel() {}, cancelOwner(o) { this.dropped.push(o); } };
+  const f3 = fake({ onGo: (go, c) => { c.info(12, 1, 'cp 20', 'd2d4 d7d5'); c.best(); } });
+  const log3 = [];
+  const off = Sf.route(own3, { enabled: false, transport: f3.transport, onReady: () => log3.push('ready'), onUnavailable: (why) => log3.push('unavailable:' + why) });
+  await sleep(30);
+  const q1 = await off.request('analyze', A(['e2e4']), 'import');
+  check('Weiche abgeschaltet: Stockfish wird gar nicht erst gestartet, der eigene Rechenkern antwortet (mit Auftraggeber)',
+    off.status === 'off' && !off.enabled && f3.sent.length === 0 && !q1.engine && own3.owners.join() === 'import');
+  off.setEnabled(true);
+  check('Weiche eingeschaltet: Zustand „startet“', off.status === 'starting' && off.enabled);
+  for (let k = 0; k < 50 && off.engine !== 'stockfish'; k++) await sleep(5);
+  const q2 = await off.request('analyze', A(['d2d4'], { multipv: 1, threat: false }));
+  check('… danach rechnet Stockfish', off.status === 'stockfish' && q2.engine === 'stockfish' && log3.join() === 'ready');
+  off.cancelOwner('import');
+  check('Weiche: cancelOwner erreicht den eigenen Rechenkern', own3.dropped.join() === 'import');
+  const f4 = fake({ onGo: () => {} });
+  const live = Sf.route(own3, { transport: f4.transport, onUnavailable: (why) => log3.push('unavailable:' + why) });
+  for (let k = 0; k < 50 && live.engine !== 'stockfish'; k++) await sleep(5);
+  const pend = settle(live.request('analyze', A(['b1c3'], { timeMs: 5000 })));
+  await sleep(20);
+  live.setEnabled(false);
+  const q3 = await pend;
+  check('Abschalten mitten im Auftrag: der eigene Rechenkern übernimmt, keine Ausfallmeldung',
+    q3.ok && !q3.v.engine && live.status === 'off' && f4.closed && own3.calls[own3.calls.length - 1] === 'analyze:b1c3' && log3.join() === 'ready', log3.join());
+  off.dispose();
+  check('dispose: Weiche bleibt beim eigenen Rechenkern', off.engine === 'own' && off.status === 'off');
+
   console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen.` : 'Alle Prüfungen bestanden.');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

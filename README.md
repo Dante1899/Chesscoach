@@ -11,6 +11,10 @@ document is written in German.
 
 ## Was die App kann
 
+- **Einstieg mit Empfehlung**: Beim ersten Start stellt die App vier kurze Fragen (Erfahrung,
+  Übungsziel, Spielstil, Farbe) und schlägt daraus Eröffnung, Spielstärke, Coaching-Modus und die
+  Häufigkeit der Vorausdenken-Fragen vor – mit Begründung, alles änderbar, jederzeit überspringbar
+  und später unter Einstellungen wiederholbar.
 - **Zweigeteiltes Fenster**: Brett links, Coaching rechts. Die Trennlinie lässt sich verschieben,
   auf dem iPhone liegen beide Bereiche untereinander.
 - **18 voreinstellbare Strategien** aus bekannten Eröffnungen, jeweils mit Grundidee, typischen
@@ -31,8 +35,12 @@ document is written in German.
 - **Chancen und Grundsätze**: Lässt der Computer etwas zu, weist der Coach darauf hin. Verstöße
   gegen Eröffnungsgrundsätze (Dame zu früh, dieselbe Figur zweimal, Rochade verschleppt) benennt er
   auch dann, wenn der Zug rechnerisch spielbar ist.
-- **Vorausdenken**: Die nächsten Züge der Theorie oder der berechneten Hauptvariante lassen sich
+- **Blick voraus**: Die nächsten Züge der Theorie oder der berechneten Hauptvariante lassen sich
   auf dem Brett durchspielen, samt den möglichen Antworten des Gegners.
+- **Vorausdenken als Übung**: Auf Wunsch (aus, manchmal, oft) fragt der Coach vor der Antwort des
+  Computers „Was spielt der Gegner jetzt?“ und nach der Eröffnung „Welcher Plan passt hier?“. Du
+  wählst aus wenigen Möglichkeiten, der Coach löst auf und erklärt; die Trefferquote steht im
+  Fortschritt.
 - **Urteil über jeden eigenen Zug**: Buchzug, bester Zug, gut, ungenau, Fehler, grober Fehler,
   mit Widerlegung und besserem Zug. Fehler lassen sich zurücknehmen und neu versuchen.
 - **Vier Coaching-Modi**: Begleiten (alles sofort), Fordern (erst die Idee, Zug auf Wunsch),
@@ -51,6 +59,10 @@ document is written in German.
   Büchern der Gegenseite bekannt sind, beantwortet der Computer mit deren Theorie.
 - **Rückblick** nach der Partie: Genauigkeit, Schlüsselmomente, Lernpunkte, Mitschrift, PGN
   und der Verlauf der Stellungsbewertung als Kurve (antippen springt zur Stellung).
+- **Lernpfad je Eröffnung**: Sechs Schritte führen durch jede Strategie – Idee verstehen,
+  Hauptvariante üben, Partie mit treuem Gegner, Fallen kennen, Partie mit Abweichungen,
+  Nebenvarianten üben. Der Reiter „Training“ zeigt, was erledigt ist und was als Nächstes dran ist;
+  ein Knopf startet den nächsten Schritt mit den passenden Einstellungen.
 - **Training – Eröffnung üben**: Du spielst die Züge einer Eröffnung aus dem Gedächtnis, der
   Computer antwortet nach Buch (nur die Hauptvariante oder mit Abweichungen). Nach einem
   Fehlversuch gibt es einen Hinweis, nach dem zweiten zeigt der Coach den Zug. Am Ende steht,
@@ -59,6 +71,21 @@ document is written in German.
   automatisch in einer Sammlung. Im Fehlertraining kommt die Stellung wieder, gesucht ist der
   bessere Zug. Gelöste Aufgaben werden nach 1, 4 und 12 Tagen wiederholt (verteiltes
   Wiederholen) und gelten nach vier richtigen Lösungen in Folge als gelernt.
+- **Training – Fallen**: 69 typische Eröffnungsfallen zu den 18 Strategien, jede mit Stockfish
+  nachgerechnet. Entweder bestrafst du den Fehler des Gegners oder du erkennst den verlockenden
+  Zug, den du selbst nicht spielen darfst. Nicht gelöste Fallen kommen wieder. Gerät eine Partie in
+  eine bekannte Falle, weist der Coach rechtzeitig darauf hin.
+- **Eigene Partien einlesen**: Eine Partie von Chess.com, Lichess oder aus einem anderen Programm
+  als PGN einfügen, als Datei wählen oder ins Fenster ziehen. Die App erkennt die Eröffnung,
+  analysiert die Partie (gründlich oder schnell, mit Fortschrittsanzeige und Abbruch) und zeigt
+  denselben Rückblick wie nach einer eigenen Partie – Zug für Zug mit den Erklärungen des Coachs.
+  Die gefundenen Fehler lassen sich mit einem Knopf ins Fehlertraining übernehmen. Die Partie
+  verlässt das Gerät nicht.
+- **Endspiel-Grundlagen**: Sechs Lektionen mit je fünf Aufgaben – Treppenmatt, Matt mit der Dame,
+  Matt mit dem Turm, Quadratregel, Bauer zur Dame führen, Remis halten. In fünf der sechs
+  Lektionen beurteilt der Coach jeden Zug exakt (aus vollständig berechneten Endspieltabellen,
+  nicht geschätzt) und der Gegner verteidigt sich bestmöglich; das Treppenmatt mit zwei Türmen
+  prüft der Rechenkern. Hinweise gibt es in drei Stufen: Idee, Figur, Zug.
 - **Fortschritt**: Bilanz, Genauigkeit im Verlauf, Fehler je Partie und je Eröffnung die
   Ergebnisse und wie viele Züge du im Schnitt in der Theorie bleibst.
 - Leise Töne bei Zügen und im Training (abschaltbar).
@@ -74,12 +101,22 @@ document is written in German.
 web/        die App selbst (HTML, CSS, JavaScript, ohne Fremdbibliotheken)
   js/i18n.js       Sprachwahl Deutsch/Englisch
   js/chess.js      Regelwerk, Zuggenerator, Notation
-  js/engine.js     Schachcomputer (Alpha-Beta-Suche) für Gegner und Analyse
+  js/engine.js     eigener Schachcomputer (Alpha-Beta-Suche): Gegner und Ersatz für die Analyse
   js/worker.js     Rechenkern im Hintergrund
+  js/sf-client.js  Anbindung von Stockfish für die Analyse des Coachs
+  stockfish/       Stockfish (WebAssembly), unverändert, mit eigener Lizenz
   js/book.js       Eröffnungsbuch (liest kommentierte Zugbäume)
   js/openings-*.js die Strategien (deutsch geschrieben)
   js/book-en.js    englische Fassung der Strategien (erzeugt, siehe „Sprachen“)
   js/coach.js      der Coach: macht aus Buch und Analyse verständliche Hinweise
+  js/advisor.js    Empfehlung beim Einstieg
+  js/path.js       Lernpfad je Eröffnung
+  js/predict.js    Vorausdenken-Fragen
+  js/traps.js      Eröffnungsfallen
+  js/pgn.js        Einlesen eigener Partien (PGN)
+  js/tablebase.js  Endspieltabellen (werden beim ersten Gebrauch berechnet)
+  js/endgames.js   Endspiel-Lektionen
+  js/profile.js    Lernstand
   js/board.js      Brettansicht
   js/app.js        Spielsteuerung und Oberfläche
 native/     Xcode-Projekt, das die App als echte macOS-/iOS-App verpackt
@@ -118,11 +155,16 @@ dass Züge und Felder mit dem Original übereinstimmen), `node tools/build-i18n.
 | iPhone / iPad | iOS / iPadOS 16 | iPadOS 17 oder neuer für das geteilte Fenster |
 | Zum Bauen | Xcode 14 auf einem Mac | aktuelles Xcode |
 | Im Browser | Safari 15.4, Chrome 105, Firefox 110 | aktuelle Version |
-| Speicherplatz | unter 5 MB | |
+| Speicherplatz | rund 5 MB | |
 | Netzwerk | nicht erforderlich | |
 
 Die Rechentiefe des Computers hängt von der Geschwindigkeit des Geräts ab. Die Bedenkzeit ist je
 Zug begrenzt (höchstens rund 3,5 Sekunden auf der höchsten Stufe).
+
+Die Analyse mit Stockfish braucht Safari 16.4 oder neuer, also macOS 13.3 und iOS/iPadOS 16.4.
+Auf älteren Systemen (etwa macOS 12) startet Stockfish nicht; die App merkt das nach wenigen
+Sekunden selbst und der Coach rechnet dann mit dem eigenen Rechenkern weiter. Alles andere
+funktioniert unverändert.
 
 ## Als App bauen (Mac, iPad, iPhone)
 
@@ -135,7 +177,7 @@ Für den Mac und den Simulator genügt eine kostenlose Apple-ID. Für ein eigene
 reicht sie ebenfalls (die App muss dann alle sieben Tage neu installiert werden); für TestFlight
 und den App Store ist das Apple Developer Program nötig.
 
-Menübefehle auf dem Mac und mit iPad-Tastatur: Neue Partie ⌘N, Zug zurück ⌘Z, Tipp ⌘T,
+Menübefehle auf dem Mac und mit iPad-Tastatur: Neue Partie ⌘N, Eigene Partie einlesen ⌘O, Zug zurück ⌘Z, Tipp ⌘T,
 Brett drehen ⌘D, Strategie ⇧⌘S, Einstellungen ⌘,.
 
 Das Projekt lässt sich mit `ruby native/generate_project.rb` neu erzeugen (benötigt das Gem
@@ -144,6 +186,10 @@ Das Projekt lässt sich mit `ruby native/generate_project.rb` neu erzeugen (ben�
 **Stand der Prüfung:** Die Spiellogik und die Oberfläche in `web/` sind automatisch getestet,
 auch in WebKit, der Browser-Technik von Safari und der Web-Ansicht der App (siehe unten). Die
 Swift-Hülle und das Xcode-Projekt wurden ohne Mac erstellt und von mir nicht selbst übersetzt.
+Das gilt besonders für die jüngsten Änderungen an der Hülle: der Menüpunkt „Eigene Partie
+einlesen“, der Dateiauswahldialog auf dem Mac und die Auslieferung von Stockfish über
+`schachcoach://`. Sollte Stockfish in der App nicht starten, zeigt die App das unter
+Einstellungen → Analyse an und rechnet mit dem eigenen Rechenkern weiter.
 
 **Wenn das Fenster leer bleibt:** Die App zeigt nach wenigen Sekunden eine Meldung mit dem Grund
 an, statt leer zu bleiben. Bitte diesen Text weitergeben. In der Debug-Fassung lässt sich die
@@ -166,23 +212,38 @@ dann rechnet der Computer im Hauptfenster statt im Hintergrund und etwas kürzer
 - **Keine Konten, keine Werbung, kein Tracking, keine Analysedienste.** Die Datenschutzangabe
   (`PrivacyInfo.xcprivacy`) erklärt entsprechend: keine erhobenen Daten.
 - **Lokale Daten:** Spielstand, Einstellungen und Lernstand (Partiearchiv mit Kennzahlen,
-  Fehlersammlung, Übungsergebnisse) liegen nur im lokalen Speicher der App und lassen sich in
-  den Einstellungen löschen. Gespeicherte Daten werden beim Laden geprüft; die
-  Notation wird aus der Zugliste neu berechnet.
-- **macOS-Sandbox** ohne Datei- oder Geräteberechtigungen, Hardened Runtime aktiv. Einzige
-  Berechtigung ist „Outgoing Connections (Client)“: Die Web-Ansicht des Systems (WKWebView) startet
-  in einer Sandbox-App ohne sie nicht zuverlässig, auch nicht für mitgelieferte Inhalte. Die App
-  nutzt sie nicht – die Regeln im nächsten Punkt verbieten der Oberfläche jede Verbindung.
+  Fehlersammlung, Übungsergebnisse, die letzten zehn eingelesenen Partien) liegen nur im lokalen
+  Speicher der App und lassen sich in den Einstellungen löschen. Gespeicherte Daten werden beim
+  Laden geprüft; die Notation wird aus der Zugliste neu berechnet.
+- **Eingelesene Partien** werden als fremde Eingabe behandelt: Größe begrenzt (200 000 Zeichen),
+  jeder Zug wird mit dem eigenen Regelwerk nachgespielt, Namen und Angaben werden gekürzt, von
+  Steuerzeichen befreit und nur als Text angezeigt. Sie werden nirgendwohin übertragen.
+- **macOS-Sandbox**, Hardened Runtime aktiv. Zwei Berechtigungen: (1) „Outgoing Connections
+  (Client)“ – die Web-Ansicht des Systems (WKWebView) startet in einer Sandbox-App ohne sie nicht
+  zuverlässig, auch nicht für mitgelieferte Inhalte; die App nutzt sie nicht, die Regeln im
+  nächsten Punkt verbieten der Oberfläche jede Verbindung nach außen. (2) „User Selected File
+  (Read Only)“ – nur damit „Datei wählen“ beim Einlesen einer Partie funktioniert; die App kann
+  ausschließlich die eine Datei lesen, die du im Auswahldialog bestätigst, und nichts schreiben.
   Unter iOS fordert die App keine Berechtigungen an.
 - **Abgeschottete Web-Ansicht:** Inhalte kommen ausschließlich aus dem App-Paket über das eigene
   Schema `schachcoach://`. Pfade außerhalb des Ordners `web` werden abgewiesen, fremde Adressen
-  nie geöffnet. Eine strenge Content Security Policy erlaubt nur eigene Dateien und verbietet
-  Verbindungen (`connect-src 'none'`), eingebettete Skripte und eingebettete Stile.
-- **Kein Fremdcode zur Laufzeit:** keine Bibliotheken, kein `eval`, kein `innerHTML`; Texte
-  werden ausschließlich als Text eingefügt.
+  nie geöffnet. Eine strenge Content Security Policy erlaubt nur Dateien aus dem App-Paket
+  (`connect-src 'self'` – gebraucht, damit Stockfish seine eigene Programmdatei nachladen kann)
+  und verbietet eingebettete Skripte, eingebettete Stile und jede Verbindung nach außen.
+- **Fremdcode:** Der einzige mitgelieferte fremde Programmteil ist Stockfish (siehe „Lizenzen“).
+  Es läuft getrennt von der Oberfläche in einem eigenen Hintergrundprozess, bekommt eine eigene,
+  noch engere Richtlinie (darf nur seine eigene Datei laden), erhält ausschließlich Züge, die das
+  eigene Regelwerk geprüft hat, und seine Antworten werden als Daten gelesen, nie ausgeführt. Die
+  Richtlinie erlaubt dafür das Übersetzen von WebAssembly (`'wasm-unsafe-eval'`); `eval` für
+  JavaScript bleibt verboten. In den Einstellungen lässt sich Stockfish abschalten. Sonst gilt
+  weiter: keine Bibliotheken, kein `eval`, kein `innerHTML`; Texte werden ausschließlich als Text
+  eingefügt.
 - **Keine Verschlüsselung im Sinne der Exportregeln** (`ITSAppUsesNonExemptEncryption = NO`).
 
 ## Tests
+
+`npm test` führt alle Prüfungen ohne Browser aus, `npm run test:e2e` die Durchläufe im Browser
+(benötigt Playwright und den Server aus „Im Browser starten“). Einzeln:
 
 ```
 node tests/perft.js          # Zuggenerator gegen bekannte Stellungszahlen
@@ -194,11 +255,27 @@ node tests/coach-test.js     # Coach: Urteile und Warnungen
 node tests/coach-test-en.js  # Coach auf Englisch: keine deutschen Reste, englische Notation
 node tests/i18n-test.js      # englische Eröffnungsbücher: vollständig, aktuell, Züge und Felder wie im Original
 node tests/profile-test.js   # Lernstand: Archiv, Fehlersammlung, Wiederholungsplan
+node tests/advisor-test.js   # Empfehlung beim Einstieg
+node tests/path-test.js      # Lernpfad
+node tests/predict-test.js   # Vorausdenken-Fragen
+node tests/validate-traps.js # jede Falle regelkonform, vollständig und zweisprachig
+node tests/traps-stockfish.js # jede Falle gegen Stockfish (benötigt stockfish)
+node tests/pgn-test.js       # Einlesen von PGN, auch fehlerhafte und bösartige Eingaben
+node tests/endgame-test.js   # Endspieltabellen und Lektionen
+node tests/sf-client-test.js # Stockfish-Anbindung mit nachgestelltem Programm
 node tests/e2e.js            # Durchlauf im Browser (benötigt Playwright und den Server oben)
 node tests/e2e-flows.js      # weitere Abläufe: Umwandlung, Aufgeben, gespeicherte Partien, ohne Web Worker
 node tests/e2e-training.js   # Training: Eröffnung üben, Fehlertraining, Fortschritt
 node tests/e2e-recognize.js  # Erkennung der gespielten Eröffnung, Wechsel und Zurücknehmen
 node tests/e2e-english.js    # die App auf Englisch, Umschalten der Sprache mitten in der Partie
+node tests/e2e-onboarding.js # Einstieg mit Empfehlung
+node tests/e2e-path.js       # Lernpfad im Reiter Training
+node tests/e2e-predict.js    # Vorausdenken-Fragen in der Partie
+node tests/e2e-traps.js      # Fallen-Training und Fallenhinweise in der Partie
+node tests/e2e-import.js     # eigene Partie einlesen, analysieren, Fehler übernehmen
+node tests/e2e-endgames.js   # Endspiel-Lektionen
+node tests/e2e-stockfish.js  # das mitgelieferte Stockfish im Browser, Ausfall und Rückfall
+node tests/bench-stockfish-wasm.js # Urteilsqualität mit dem mitgelieferten Stockfish messen
 node tests/bench-stockfish.js  # Urteilsqualität gegen Stockfish messen (benötigt stockfish; dauert Minuten)
 node tests/bench-selfplay.js   # Spielstärke zweier Fassungen des Rechenkerns im Selbstspiel
 node tests/webkit-check.js   # dieselbe Oberfläche in WebKit (Safari-Technik), siehe Kopf der Datei
@@ -210,16 +287,27 @@ zusätzlich in WebKitGTK (Linux: Pakete `webkit2gtk-driver` und `xvfb`).
 
 ## Grenzen
 
-- Der Schachcomputer ist eine eigene, kompakte Entwicklung. Er ist ein guter Trainingspartner
-  und Analysehelfer für Lernende, erreicht aber nicht die Stärke von Spitzenprogrammen. In
-  ruhigen Stellungen kann seine Empfehlung von der eines Großmeisterprogramms abweichen.
-- Gemessen an Stockfish 16 (331 Stellungen aus den 15 Eröffnungen ohne die später ergänzten Gambits, 1263 beurteilte Züge) trifft
-  der Coach bei 74 % der Züge dieselbe Urteilsklasse, liegt bei 3 % um zwei Klassen oder mehr
-  daneben und hat in der Messung keinen groben Fehler übersehen. Ruhige Stellungsfehler
-  (Tempoverlust, schwächende Bauernzüge) erkennt er nur etwa zur Hälfte. Die Messung lässt sich
-  mit `tests/bench-stockfish.js` wiederholen; Stockfish wird nicht mitgeliefert.
-- Der Coach rechnet für seine Urteile mindestens acht Halbzüge tief. Auf langsamen Geräten kann
-  die Bewertung eines Zugs deshalb einige Sekunden dauern.
+- **Zwei Rechenkerne.** Der Computergegner ist eine eigene, kompakte Entwicklung: ein guter
+  Trainingspartner mit sechs Stufen, aber kein Spitzenprogramm. Die Urteile und Empfehlungen des
+  Coachs rechnet, wo es läuft, das mitgelieferte Stockfish (kleine Fassung, ein Rechenfaden); sonst
+  der eigene Rechenkern. Welcher gerade rechnet, steht unter Einstellungen → Analyse.
+- **Wie gut sind die Urteile?** Gemessen an Stockfish 16 auf einem Schreibtischrechner (dieselben
+  Stellungen aus den Eröffnungsbüchern, alle Züge, `tests/bench-positions.json`): Mit dem
+  mitgelieferten Stockfish trifft der Coach bei 85 % der Züge dieselbe Urteilsklasse, liegt bei
+  0,6 % um zwei Klassen oder mehr daneben und hat von 435 groben Fehlern keinen übersehen. Mit dem
+  eigenen Rechenkern sind es 73 %, 3,5 % und 3 übersehene von 435; ruhige Stellungsfehler
+  (Tempoverlust, schwächende Bauernzüge) erkennt er nur etwa zur Hälfte. Die Messungen lassen sich
+  mit `tests/bench-stockfish-wasm.js` und `tests/bench-stockfish.js` wiederholen.
+- Auf langsamen Geräten kann die Bewertung eines Zugs einige Sekunden dauern; die Rechenzeit ist
+  begrenzt, das Urteil fällt dann aus geringerer Tiefe.
+- **Eingelesene Partien:** Gelesen wird die Hauptvariante einer normalen Partie aus der
+  Grundstellung. Kommentare und Nebenvarianten in der Datei werden überlesen; Partien aus einer
+  vorgegebenen Stellung und Schachvarianten (z. B. Chess960) lehnt die App mit Begründung ab. Die
+  Analyse wird nicht gespeichert: Öffnest du eine eingelesene Partie später erneut, wird neu
+  gerechnet.
+- **Endspiel-Grundlagen** decken die sechs genannten Themen ab, keine Turm-, Leichtfiguren- oder
+  Mehrbauernendspiele.
+- **Fallen:** Die 69 Fallen sind eine Auswahl der bekanntesten, kein vollständiges Verzeichnis.
 - Plan und Stellungsbild beruhen auf festen Regeln über Bauernstruktur, Königssicherheit und
   Figurenstellung, nicht auf Berechnung. Sie geben die Richtung an, ersetzen aber nicht das
   Nachrechnen des konkreten Zugs.
@@ -241,10 +329,26 @@ zusätzlich in WebKitGTK (Linux: Pakete `webkit2gtk-driver` und `xvfb`).
   maschinell darauf geprüft, dass jeder Zug und jedes Feld mit dem deutschen Original übereinstimmt
   (`tests/i18n-test.js`). Geprüft ist damit der Inhalt, nicht jeder Stil: Einzelne Formulierungen können
   hölzern klingen. Beim Umschalten mitten in der Partie werden Buchzüge, Antworten des Computers, der
-  aktuelle Plan und die Notation neu erzeugt; berechnete Urteile über frühere eigene Züge bleiben in der
-  Sprache stehen, in der sie entstanden sind. Der Name der App bleibt in beiden Sprachen „Schachcoach“.
+  aktuelle Plan, die Urteile über die eigenen Züge und die Notation in der neuen Sprache neu erzeugt.
+  Der Name der App bleibt in beiden Sprachen „Schachcoach“.
 
 ## Lizenzen der mitgelieferten Bestandteile
 
 - Figuren „Chessnut“ von Alexis Luengas, Apache-Lizenz 2.0 (`web/img/pieces/LICENSE.txt`)
 - Schriften Bricolage Grotesque und Literata, SIL Open Font License 1.1 (`web/fonts/OFL.txt`)
+- **Stockfish 19 Lite (WebAssembly)**, GNU General Public License Version 3 (GPL-3.0). Unverändert
+  aus dem npm-Paket `stockfish` 19.0.2 übernommen; Wortlaut der Lizenz in
+  `web/stockfish/COPYING.txt`, Herkunft, Prüfsummen und Fundstelle des vollständigen Quelltexts in
+  `web/stockfish/README.txt` (https://github.com/nmrugg/stockfish.js, Ursprungsprojekt
+  https://github.com/official-stockfish/Stockfish).
+
+**Was die GPL für dich bedeutet.** Für den eigenen Gebrauch: nichts. Wer die App aber an andere
+weitergibt (auch kostenlos), muss die Bedingungen der GPL-3.0 einhalten – mindestens den
+Lizenztext mitliefern und den Quelltext von Stockfish zugänglich machen bzw. auf ihn verweisen.
+Der Schachcoach spricht mit Stockfish nur über Textzeilen wie mit einem getrennten Programm; ob
+das für eine Weitergabe der übrigen App unter anderen Bedingungen genügt, ist eine Rechtsfrage,
+die diese Datei nicht beantwortet. Bekannt ist außerdem, dass sich die Nutzungsbedingungen des
+App Store und die GPL nach verbreiteter Auffassung nicht vertragen. Wer die App veröffentlichen
+will, hat zwei saubere Wege: den gesamten Schachcoach ebenfalls unter die GPL-3.0 stellen (für
+den Vertrieb außerhalb des App Store) oder den Ordner `web/stockfish/` vor dem Bauen löschen –
+die App läuft dann ohne jede weitere Änderung mit dem eigenen Rechenkern.
